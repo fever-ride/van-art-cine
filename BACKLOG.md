@@ -829,31 +829,48 @@ watchlist activity for a ranking to be meaningful.
 
 ---
 
-#### SEO-15. App icon is a placeholder rectangle, not the real logo
+#### SEO-15. App icon is a placeholder rectangle, not the real logo — fixed
 
-**Problem:** `frontend/app/icon.svg` (Next.js's file-based convention for
-the site's favicon/app icon) is just a bare unfilled rectangle outline:
-```svg
-<rect x="10" y="25" width="80" height="50" fill="none" stroke="#5C8EA7" stroke-width="5.25"/>
-```
-This is what actually renders in browser tabs and in Google's own search
-result page next to the site title — confirmed live in a real Google
-search for "cinephilesvan.com". The real brand logo (a van/truck icon)
-already exists at `frontend/public/logo-no-title.svg` and is used in
-`NavBar.tsx`, but was never wired up as the favicon/app icon.
+**Problem (original):** `frontend/app/icon.svg` (Next.js's file-based
+convention for the site's favicon/app icon) was a bare unfilled rectangle
+outline. This is what actually renders in browser tabs and in Google's own
+search result page next to the site title — confirmed live in a real
+Google search for "cinephilesvan.com".
 
-**Impact:** Low effort, but visible everywhere a browser or search engine
-shows a small site icon — tab bar, bookmarks, and the Google SERP favicon
-next to the brand result. A blank rectangle looks unfinished and does
-nothing for brand recognition the way the real logo would.
+A first attempt at a fix (reusing `frontend/public/logo-no-title.svg`'s
+detailed van artwork directly, just recolored) turned out to have the same
+underlying problem one level down: that SVG draws its wheel as a compound
+path with two opposite-winding sub-paths (a "ring"/donut shape), and it
+also left a lot of transparent padding around the artwork inside its
+viewBox. Thin negative-space detail and non-full-bleed artwork both
+degrade badly once rasterized down to real favicon sizes (16×16, 32×32) —
+the hole collapses/blurs, and renderers that auto-crop to the opaque
+bounding box (observed in how Google's SERP favicon renders it) rescale
+the under-filled artwork and distort it further. General SVG/favicon
+rendering limitation, not specific to any one renderer.
 
-**Approach:** Replace `frontend/app/icon.svg`'s contents with (or base it
-on) the existing `frontend/public/logo-no-title.svg` artwork, simplified
-as needed for a small icon size. Check whether `favicon.ico` needs the
-same swap — it's a separate generated multi-resolution file, not
-automatically derived from `icon.svg`.
+**Fix:** Kept the real brand artwork (the same path geometry as
+`frontend/public/logo-no-title.svg`) rather than swapping in a different
+icon shape, but reprocessed it so every region renders solid: split each
+compound path into its individual sub-paths and filled each one
+independently with the site's theme accent color (`#F2A65A`), which turns
+every sub-path that used to subtract a hole (via opposite winding) into an
+added solid shape instead — windows, the wheel ring, and the filmstrip's
+sprocket perforations all fill in rather than staying cut out. The rear
+wheel was also scaled up 1.3× about its own center to close a visible gap
+left by the body silhouette's wheel-arch notch. The viewBox is cropped
+tight to the artwork's own bounding box so there's no transparent margin
+left for a renderer to crop/rescale into. Verified legible and fully
+solid at 16px/32px/64px raster sizes.
 
-**Priority:** Low effort, visible impact — easy pickup.
+Also regenerated `frontend/app/favicon.ico` (the separate legacy
+multi-resolution fallback file, not automatically derived from
+`icon.svg`) from this same new icon mark, using `sharp` (already a
+transitive dependency via `next`) to rasterize PNGs at the original 9
+sizes (16–256px) and hand-assembling a standard PNG-in-ICO container —
+confirmed valid via `file` and a visual check at 32px.
+
+**Priority:** Done.
 
 ---
 
