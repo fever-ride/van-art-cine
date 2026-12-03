@@ -6,7 +6,12 @@ import { notFound } from 'next/navigation';
 import { cookies, headers } from 'next/headers';
 import { getFilmDetail } from '@/app/lib/films';
 import type { Screening } from '@/app/lib/screenings';
-import { ItemListStructuredData, safeJsonLd } from '@/app/lib/structuredData';
+import {
+  BreadcrumbStructuredData,
+  ItemListStructuredData,
+  safeJsonLd,
+} from '@/app/lib/structuredData';
+import type { BreadcrumbItem } from '@/components/Breadcrumbs';
 import FilmHero from '@/components/films/FilmHero';
 import FilmMeta from '@/components/films/FilmMeta';
 import FilmShowtimes from '@/components/films/FilmShowtimes';
@@ -90,9 +95,11 @@ export async function generateMetadata({
 function StructuredData({
   film,
   upcoming,
+  breadcrumbItems,
 }: {
   film: import('@/app/lib/films').Film;
   upcoming: import('@/app/lib/films').UpcomingScreening[];
+  breadcrumbItems: BreadcrumbItem[];
 }) {
   const filmUrl = `https://www.cinephilesvan.com/films/${film.id}`;
   const ratingNum = film.imdb_rating ? Number(film.imdb_rating) : null;
@@ -196,6 +203,7 @@ function StructuredData({
           dangerouslySetInnerHTML={{ __html: safeJsonLd(schema) }}
         />
       ))}
+      <BreadcrumbStructuredData items={breadcrumbItems} />
     </>
   );
 }
@@ -216,11 +224,23 @@ async function FilmContent({ id, showIntro }: { id: number; showIntro: boolean }
     (a, b) => new Date(a.start_at_utc).getTime() - new Date(b.start_at_utc).getTime()
   )[0];
 
+  // Single source array for both the visible trail (FilmHero) and the
+  // BreadcrumbList JSON-LD (StructuredData) below, so they can't drift.
+  const breadcrumbItems: BreadcrumbItem[] = [
+    { label: 'Now Playing', href: '/' },
+    { label: film.title, href: `/films/${film.id}` },
+  ];
+
   return (
     <>
-      <StructuredData film={film} upcoming={upcoming} />
+      <StructuredData film={film} upcoming={upcoming} breadcrumbItems={breadcrumbItems} />
       <ItemListStructuredData films={related} />
-      <FilmHero film={film} nextScreening={nextScreening} showIntro={showIntro} />
+      <FilmHero
+        film={film}
+        nextScreening={nextScreening}
+        showIntro={showIntro}
+        breadcrumbItems={breadcrumbItems}
+      />
       {/* Showtimes first (the reason most visitors land here), About beside
           them on wide screens and sticky so it stays in view while a long
           showtime list scrolls; stacked below on phones. */}

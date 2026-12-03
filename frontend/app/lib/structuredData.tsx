@@ -97,3 +97,31 @@ export function ItemListStructuredData({ films }: { films: MovieEntitySource[] }
     />
   );
 }
+
+/** Matches `components/Breadcrumbs.tsx`'s `BreadcrumbItem` — a page passes
+ * the same array to both, so the visible trail and this JSON-LD can't
+ * drift out of sync. `href` is relative (e.g. "/films/42"); this resolves
+ * it against `SITE_URL` since schema.org item URLs must be absolute. */
+export function buildBreadcrumbSchema(items: { label: string; href: string }[]) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: item.label,
+      item: `${SITE_URL}${item.href}`,
+    })),
+  };
+}
+
+export function BreadcrumbStructuredData({ items }: { items: { label: string; href: string }[] }) {
+  if (items.length === 0) return null;
+
+  return (
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: safeJsonLd(buildBreadcrumbSchema(items)) }}
+    />
+  );
+}

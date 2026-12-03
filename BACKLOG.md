@@ -682,12 +682,12 @@ natural place to host venue specific questions and answers.
 
 ---
 
-#### SEO-14. Add breadcrumbs to film detail pages
+#### SEO-14. Add breadcrumbs to film detail pages — done
 
 **Problem:** Film detail pages (`/films/[id]`) are the main landing page from
-search. They show no breadcrumb trail and emit no `BreadcrumbList`
-structured data. Visitors who land there have no visible "up one level" path
-to the rest of the site. Google also has no breadcrumb to show in place of
+search. They showed no breadcrumb trail and emitted no `BreadcrumbList`
+structured data. Visitors who land there had no visible "up one level" path
+to the rest of the site. Google also had no breadcrumb to show in place of
 the raw URL in results.
 
 **Impact:**
@@ -697,17 +697,22 @@ the raw URL in results.
   bounce rate on this page.
 - Complements the site intro bar added 2026-11-11 (`SiteIntroBar`).
 
-**Approach:**
-- Add a small visible trail above the film title in `FilmHero`:
-  "Now Playing › {title}", where "Now Playing" links to `/`.
-- Emit matching `BreadcrumbList` JSON-LD next to the existing `Movie` /
-  `ItemList` structured data in `app/films/[id]/page.tsx`. Reuse
-  `safeJsonLd`.
-- Keep the visible trail and the JSON-LD in sync from one source array.
-- Consider the same for the hub pages (Top Rated) at the same time.
+**Done:**
+- New shared `components/Breadcrumbs.tsx`: takes a `{label, href}[]` array,
+  renders every item but the last as a link, `›`-separated. Caller passes
+  color via `className` so it works on both the dark film hero and light
+  hub pages.
+- `app/lib/structuredData.tsx` gained `buildBreadcrumbSchema` /
+  `BreadcrumbStructuredData`, same pattern as the existing
+  `buildItemListSchema` / `ItemListStructuredData`.
+- Both `app/films/[id]/page.tsx` and `app/whats-on/top-rated/page.tsx`
+  build one `breadcrumbItems` array and feed it to both the visible
+  component and the structured-data component, so the two can't drift.
+- Film page trail: "Now Playing › {title}". Top Rated trail: "Now Playing
+  › Top Rated Screenings". Verified both the rendered trail and the
+  `BreadcrumbList` JSON-LD (absolute URLs) in a live local preview.
 
-**Priority:** Medium. The user wants this; it's low effort and pairs with the
-landing-page bounce work.
+**Priority:** Done.
 
 ---
 

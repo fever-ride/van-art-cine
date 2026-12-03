@@ -7,10 +7,11 @@
 
 import type { Metadata } from 'next';
 import { getScreeningsServerSide, buildSearchParams } from '@/app/lib/screenings';
-import { ItemListStructuredData } from '@/app/lib/structuredData';
+import { BreadcrumbStructuredData, ItemListStructuredData } from '@/app/lib/structuredData';
 import { selectTopRated } from '@/lib/topRated';
 import PosterCarousel from '@/components/whats-on/PosterCarousel';
 import PosterGrid from '@/components/whats-on/PosterGrid';
+import Breadcrumbs, { type BreadcrumbItem } from '@/components/Breadcrumbs';
 
 const SITE_URL = 'https://www.cinephilesvan.com';
 const PAGE_URL = `${SITE_URL}/whats-on/top-rated`;
@@ -42,10 +43,19 @@ export default async function TopRatedPage() {
   );
   const { week, month } = selectTopRated(data.items);
 
+  // Single source array for both the visible trail below and the
+  // BreadcrumbList JSON-LD, so they can't drift — see Breadcrumbs.tsx.
+  const breadcrumbItems: BreadcrumbItem[] = [
+    { label: 'Now Playing', href: '/' },
+    { label: 'Top Rated Screenings', href: '/whats-on/top-rated' },
+  ];
+
   return (
     <main className="mx-auto max-w-[1400px] px-4 py-12">
       <ItemListStructuredData films={month} />
+      <BreadcrumbStructuredData items={breadcrumbItems} />
 
+      <Breadcrumbs items={breadcrumbItems} className="mb-3 text-meta text-muted" />
       <h1 className="text-3xl font-bold text-primary md:text-4xl">{TITLE}</h1>
       <p className="mt-2 max-w-2xl text-muted">{DESCRIPTION}</p>
 

@@ -10,6 +10,7 @@ import { formatScreeningDate, formatScreeningTime } from '@/app/lib/formatDate';
 import { RatedBadge } from '@/components/ui';
 import HeroGlow from '@/components/HeroGlow';
 import SiteIntroBar from '@/components/SiteIntroBar';
+import Breadcrumbs, { type BreadcrumbItem } from '@/components/Breadcrumbs';
 
 type Props = {
   film: Pick<
@@ -32,6 +33,9 @@ type Props = {
   /** Visitor came from outside the site and hasn't dismissed the intro:
    * show the one-line "what is this site" eyebrow at the top of the hero. */
   showIntro?: boolean;
+  /** Same array `page.tsx` feeds `BreadcrumbStructuredData` — see
+   * `Breadcrumbs.tsx`. Rendered above the title, below the site intro. */
+  breadcrumbItems: BreadcrumbItem[];
 };
 
 const FALLBACK_POSTER =
@@ -47,7 +51,7 @@ const FALLBACK_POSTER =
  * button, so "when and where can I see it" is answered above the fold.
  * IMDb is now a secondary text link; apricot is reserved for Get tickets.
  */
-export default function FilmHero({ film, nextScreening, showIntro = false }: Props) {
+export default function FilmHero({ film, nextScreening, showIntro = false, breadcrumbItems }: Props) {
   const {
     title,
     year,
@@ -79,8 +83,11 @@ export default function FilmHero({ film, nextScreening, showIntro = false }: Pro
   return (
     <section className="relative isolate overflow-hidden bg-hero-bg text-white">
       <HeroGlow className="-z-10" />
+      <div className="mx-auto max-w-[1400px] px-4 pt-6 md:pt-8">
+        <Breadcrumbs items={breadcrumbItems} className="text-meta text-white/70" />
+      </div>
       {/* Same vertical padding as the homepage hero, so the two banners share one rhythm. */}
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-6 px-4 py-12 md:py-16 lg:flex-row lg:items-end">
+      <div className="mx-auto flex max-w-[1400px] flex-col gap-6 px-4 pb-12 pt-3 md:pb-16 md:pt-4 lg:flex-row lg:items-end">
         {/* Poster + text (sm+): the intro line's top lines up with the
             poster's top edge, the film info's bottom with the poster's bottom
             edge. The poster spans both rows and sets the height, so
