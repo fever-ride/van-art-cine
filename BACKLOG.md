@@ -350,7 +350,7 @@ while working on SEO.
 
 #### FE-1. Move screening filter state into the URL
 
-Shipped per `docs/specs/url-driven-filters.md`. `useScreeningsUI`
+Shipped per `frontend/docs/specs/url-driven-filters.md`. `useScreeningsUI`
 (`frontend/lib/hooks/useScreeningsUI.ts`) now derives all filter state from
 `searchParams` and writes it back with `router.push`/`router.replace`
 instead of holding it as local React state, and `frontend/app/page.tsx` is
@@ -451,7 +451,7 @@ a decision on visual direction.
 ## Frontend / SEO
 
 Scope: `frontend/` (Next.js app) and general site discoverability. See
-`docs/seo-hub-pages.md` for the full requirements and design notes behind
+`frontend/docs/seo-hub-pages.md` for the full requirements and design notes behind
 the hub page items below (SEO-7, SEO-9, SEO-10; SEO-3 covered the
 same "hub page" need for the homepage itself and is now done, above).
 
@@ -498,7 +498,7 @@ sharing the same filter clause) plumbed through
 
 #### SEO-3. Server render the homepage now playing list
 
-Shipped per `docs/specs/homepage-ssr.md`, on top of FE-1's Server Component
+Shipped per `frontend/docs/specs/homepage-ssr.md`, on top of FE-1's Server Component
 conversion of `frontend/app/page.tsx`.
 
 - Added `generateMetadata`: falls through to the root layout's static
@@ -639,7 +639,7 @@ then cinema, each ranked by soonest upcoming screening — not a general
 recommendation engine; the catalog size (236 active films) doesn't
 justify embeddings or collaborative filtering. Full data investigation,
 design decisions, and task breakdown are in
-`docs/specs/related-films.md`.
+`docs/feature-notes/related-films.md`.
 
 **Priority:** Medium.
 
@@ -751,7 +751,7 @@ reasoning as SEO-9's dropped director pages.
 canonical categories, for example Q&A and filmmaker presence, restoration
 and print format, live accompaniment, and milestone screenings. Full
 grouping proposal and open questions on URL structure are in
-`docs/seo-hub-pages.md`.
+`frontend/docs/seo-hub-pages.md`.
 
 **Priority:** Deferred. See SEO-13 above for the hub page direction that
 replaced this one.
@@ -790,7 +790,7 @@ SEO-4's related-films feature on. Data quality is no longer the blocker.
 
 **Impact:** Same category of idea as genre pages ("Japanese films playing
 in Vancouver"), and the volume distribution has the same shape genre's did
-(see SEO-4/`docs/specs/related-films.md`'s Jaccard-similarity story): the
+(see SEO-4/`docs/feature-notes/related-films.md`'s Jaccard-similarity story): the
 most common values are too common to be a distinctive hub page, and most
 other values are too thin to justify one at all. By language: English 76
 (too broad), French 19, Japanese 11, Spanish 11, German 10 (viable), then
@@ -831,6 +831,89 @@ interest.
 watchlist activity for a ranking to be meaningful.
 
 **Priority:** Blocked. Depends on user growth, not on engineering work.
+
+---
+
+#### SEO-15. App icon is a placeholder rectangle, not the real logo — fixed
+
+**Problem (original):** `frontend/app/icon.svg` (Next.js's file-based
+convention for the site's favicon/app icon) was a bare unfilled rectangle
+outline. This is what actually renders in browser tabs and in Google's own
+search result page next to the site title — confirmed live in a real
+Google search for "cinephilesvan.com".
+
+A first attempt at a fix (reusing `frontend/public/logo-no-title.svg`'s
+detailed van artwork directly, just recolored) turned out to have the same
+underlying problem one level down: that SVG draws its wheel as a compound
+path with two opposite-winding sub-paths (a "ring"/donut shape), and it
+also left a lot of transparent padding around the artwork inside its
+viewBox. Thin negative-space detail and non-full-bleed artwork both
+degrade badly once rasterized down to real favicon sizes (16×16, 32×32) —
+the hole collapses/blurs, and renderers that auto-crop to the opaque
+bounding box (observed in how Google's SERP favicon renders it) rescale
+the under-filled artwork and distort it further. General SVG/favicon
+rendering limitation, not specific to any one renderer.
+
+**Fix:** Kept the real brand artwork (the same path geometry as
+`frontend/public/logo-no-title.svg`) rather than swapping in a different
+icon shape, but reprocessed it so every region renders solid: split each
+compound path into its individual sub-paths and filled each one
+independently with the site's theme accent color (`#F2A65A`), which turns
+every sub-path that used to subtract a hole (via opposite winding) into an
+added solid shape instead — windows, the wheel ring, and the filmstrip's
+sprocket perforations all fill in rather than staying cut out. The rear
+wheel was also scaled up 1.3× about its own center to close a visible gap
+left by the body silhouette's wheel-arch notch. The viewBox is cropped
+tight to the artwork's own bounding box so there's no transparent margin
+left for a renderer to crop/rescale into. Verified legible and fully
+solid at 16px/32px/64px raster sizes.
+
+Also regenerated `frontend/app/favicon.ico` (the separate legacy
+multi-resolution fallback file, not automatically derived from
+`icon.svg`) from this same new icon mark, using `sharp` (already a
+transitive dependency via `next`) to rasterize PNGs at the original 9
+sizes (16–256px) and hand-assembling a standard PNG-in-ICO container —
+confirmed valid via `file` and a visual check at 32px.
+
+**Priority:** Done.
+
+---
+
+#### SEO-16. Internal link structure dilutes Google's sitelinks away from content pages
+
+**Problem:** Noticed while checking how `cinephilesvan.com` renders in a
+real Google brand-name search: Google picked `/about` as a secondary
+sitelink under the main result. `/about` is linked from both the global
+`NavBar.tsx` and the global `Footer.tsx` — present on literally every
+page, twice — the same link weight as the homepage and `/watchlist`.
+Meanwhile `/whats-on/top-rated` and `/whats-on/andrzej-wajda` (the
+higher-value content pages for a search visitor) are only reachable from
+the `MustSeesMenu.tsx` dropdown, once per page, and aren't in the footer
+at all.
+
+**Impact:** Google has no official "pick my sitelinks" control — Search
+Console's old sitelink-demotion tool was removed years ago, so site
+structure, internal link weight, and click-through data are the only real
+levers left. Right now those levers make a low-content page (`/about`)
+look as structurally important as the homepage, while the actual hub
+pages this project wants people to click into from search get a weaker
+internal-linking signal. `sitemap.ts` already sets `/about` to the lowest
+`priority` (0.5, below every hub page), but that alone isn't enough when
+page-level internal linking says the opposite.
+
+**Approach:** Not yet designed — worth a real look, not a quick guess:
+- Consider removing the `/about` link from `Footer.tsx` (keep it in
+  `NavBar.tsx` only), so it stops getting double global exposure.
+- Consider adding `/whats-on/top-rated` (and future hub pages) to
+  `Footer.tsx`, so they get the same baseline internal-link exposure
+  `/about`/`/watchlist` already enjoy.
+- This is a structural, sitewide internal-linking decision, not a
+  one-line fix — worth checking what else links where before changing
+  anything, and there's no guarantee Google's sitelink algorithm reacts
+  quickly or predictably even after a change.
+
+**Priority:** Low-Medium. No urgency — sitelinks aren't broken, just not
+optimally aimed — but cheap context to capture now while fresh.
 
 ## Performance
 
@@ -983,3 +1066,274 @@ Places that are verified by hand today but have no automated test.
 - Run it as a step in `.github/workflows/pipeline.yml` before the scrapers.
 
 **Priority:** Medium. Low effort, and it guards data correctness.
+
+---
+
+## Repo Organization
+
+Scope: whole repo. Not bugs — the project grew while its maintainer was
+still learning full-stack dev, so folder structure, naming, and doc
+placement accumulated inconsistently. Found via a full-repo audit on
+2026-11-23. Each item below is meant to be picked off independently.
+
+### Done
+
+#### ORG-1. Remove generated/IDE/scratch artifacts tracked in git
+
+Removed `.VSCodeCounter/` (9 auto-generated report files),
+`scrapers/scrapers.iml`, and `backend/tests/models/try.txt` from git, and
+added `*.iml` and `.VSCodeCounter/` to `.gitignore` so they can't be
+re-committed by accident.
+
+#### ORG-2. Resolve empty, unexplained folders
+
+`backend/docs/` and `state/` turned out to never have been tracked by git
+at all (`git ls-files`/`git log` both empty for these paths) — pure
+local-only leftovers, not part of repo history. Removed from disk.
+
+#### ORG-3. Single-file top-level folders, one of them orphaned
+
+Deleted `tools/hash_tool.py` — confirmed it was a one-off debug script
+(hardcoded a specific `stable_uid(116, 160, ...)` call to manually
+compute one screening's synthetic UID during past debugging; the real,
+general version of this hashing logic already lives in `load_json.py`).
+The now-empty `tools/` folder went with it. Left `presentation/`'s single
+file as-is — a slide deck genuinely doesn't belong inside
+`backend/`/`frontend/`/etc.
+
+#### ORG-7. Archived/superseded code kept via underscore-prefixed folders instead of git history
+
+Removed `database/_archived_migrations/`, `database/_archived_etl/`,
+`database/_archived_scripts/`, and
+`backend/prisma/_archived_mysql.schema.prisma` — confirmed nothing in the
+live codebase referenced any of them. Fully recoverable via
+`git log --all -- <path>` if ever needed.
+
+#### ORG-15. `database/scripts/merge_films_manual.py` looked orphaned
+
+Not orphaned — confirmed with the maintainer it's a deliberate backstop
+for duplicate `film` rows the pipeline's automatic matching misses.
+Docstring rewritten to say so explicitly. The committed `MANUAL_MERGES`
+list had a real, already-applied entry (`(136, [198])`) left in from past
+use instead of being reset — cleared back to empty. Moved into
+`database/scripts/manual_fixes/` (a new subfolder, ahead of the rest of
+ORG-4) with its `db_helper`/`log_setup` imports re-pointed via a
+`sys.path` patch at the top, matching the pattern `run_all.py` already
+uses for the same problem — verified by running it from the new location.
+
+#### ORG-5. Inconsistent naming inside `backend/src/models/`
+
+Renamed `userModel.js` → `user.js` and `watchlistModel.js` → `watchlist.js`
+to match the bare-noun majority convention (`cinemas.js`, `films.js`,
+`screenings.js`). Updated every import (`userService.js`,
+`watchlistService.js`, `authService.js`), renamed the matching test files
+(`userModel.test.js` → `user.test.js`, `watchlistModel.test.js` →
+`watchlist.test.js`), and fixed the self-referencing path comments at the
+top of both model files. All 102 backend tests still pass.
+
+#### ORG-8. Inconsistent naming between the two pipeline "run everything" scripts
+
+Renamed `scrapers/run_all_scrapers.py` → `scrapers/run_all.py` to match
+`database/scripts/run_all.py`. Updated the reference in
+`.github/workflows/pipeline.yml`, a comment in `rio_scraper.py`, and the
+script's own usage docstring.
+
+#### ORG-9. Project referred to by three different names across committed files
+
+Confirmed "vancine" isn't drift — it's this project's actual Postgres DB
+name, and also shows up consistently as the Docker Hub image name
+(`wendyzhong/vancine-backend`) and EC2 deploy directory
+(`vancine-deploy`) across the CI/deploy workflows. That's a deliberate,
+consistent internal infra codename, distinct from "The Cinephile's Van"
+(the public-facing product name) — nothing to rename. Only fixed the one
+place this wasn't explained: `load_json.py`'s docstring now says
+explicitly that "vancine" is the DB name, not an alternate project name.
+
+#### ORG-10. Inconsistent "film" vs "movie" wording between code and pipeline comments
+
+Turned out narrower than it looked: most of `resolve_imdb_id_url.py`'s
+"movie" wording is accurate as-is — it's describing TMDB's own API
+(`/search/movie`, `movie_results`), which really does call it "movie," not
+this project's `film` table. The one genuine inconsistency was
+`run_all.py`'s step list, where line 16 said "movie" right next to line
+17 saying "films" for the same kind of data — fixed that one line, left
+TMDB's own terminology alone.
+
+#### ORG-12. `frontend/docs/frontend-redesign-plan.md` references a path that doesn't exist
+
+Turned out to be a real loss, not a typo: the three referenced
+`frontend/docs/design-refs/*.html` files genuinely existed but had been orphaned
+into a dangling, unreferenced git commit (an "index" commit left over from
+a past `git stash`, not reachable from any branch or current stash —
+at risk of eventually being garbage collected). Recovered all three files
+with `git checkout <that commit> -- frontend/docs/design-refs` and committed them
+back into the tracked tree.
+
+#### ORG-13. `frontend/docs/specs/url-driven-filters.md` has a stale status
+
+Updated the status line to say it shipped, pointing at BACKLOG.md's FE-1
+entry for what actually landed.
+
+#### ORG-16. Sort documentation by which part of the repo it actually belongs to
+
+Root `docs/` turned out to be holding almost entirely frontend-only
+content (`seo-hub-pages.md`, `frontend-redesign-plan.md`,
+`docs/specs/homepage-ssr.md`, `docs/specs/url-driven-filters.md`,
+`docs/design-refs/*.html`) despite sitting at repo root as if it were
+project-wide — checked by finding every code reference to each doc and
+seeing which side of the stack actually pointed at it. Moved all of it
+into `frontend/docs/` (with its own `specs/` and `design-refs/`
+subfolders). `docs/specs/related-films.md` stayed at the root, since it's
+genuinely cross-cutting — both `backend/src/models/films.js` and
+`backend/src/models/screenings.js` reference it alongside frontend code.
+`README.md`, `BACKLOG.md`, and `TROUBLESHOOTING.md` stayed at root too —
+all three are genuinely cross-cutting, not frontend-specific
+(`TROUBLESHOOTING.md` in particular mixes frontend, backend, and data
+pipeline stories). Updated every cross-reference this touched (BACKLOG.md,
+TROUBLESHOOTING.md, several `frontend/` source comments, and the moved
+docs' own mutual references) to the new paths. `backend/`,
+`database/scripts/`, and `scrapers/` had no doc files of their own to sort
+— nothing to move there yet. Verified with `tsc --noEmit`, the frontend
+test suite (153 tests), and the backend test suite (102 tests), all
+passing.
+
+#### ORG-4. `database/scripts/` is a flat folder mixing unrelated responsibilities
+
+Split into three groups, based on what actually calls what (checked via
+`run_all.py`'s own `ALL_STEPS` list and every script's import graph, not
+guessed): `pipeline/` holds the 8 scripts `run_all.py` or the pipeline
+itself invokes as steps (`load_json.py`, `resolve_imdb_id_url.py`,
+`merge_duplicate_films.py`, `omdb_api.py`, `enrich_person_ids.py`,
+`merge_duplicate_persons.py`, `merge_staging_to_live.py`, and
+`refresh_ratings.py` — this last one isn't in `ALL_STEPS` today per DP-5,
+but it's the same kind of script, just not wired into the cron yet).
+`manual_fixes/` holds `edit_screenings_manual.py` alongside
+`merge_films_manual.py` (already moved there under ORG-15). Shared infra
+(`db_helper.py`, `log_setup.py`, `aliases.py`, `ai_cleaning.py`,
+`http_retry.py`, `vancouver_time.py`) and `run_all.py` itself stayed at
+the top level of `database/scripts/`, since every moved script still
+needs them. Added a `sys.path` patch (matching the existing pattern
+already in `run_all.py` and `merge_films_manual.py`) to each moved
+script so direct standalone invocation (`python scripts/pipeline/x.py`)
+still resolves the shared-infra imports, and added `pipeline/` itself to
+`run_all.py`'s `sys.path` so its bare-name `importlib.import_module(step)`
+calls keep working unmodified. Updated every usage docstring and the two
+outside references (`TROUBLESHOOTING.md`, `frontend/docs/seo-hub-pages.md`).
+
+Caught and fixed a real bug of my own making during this: `omdb_api.py`,
+`resolve_imdb_id_url.py`, and `enrich_person_ids.py` each already had
+their own `SCRIPT_DIR`/`DB_DIR` pair (for locating `.env` and, in
+`resolve_imdb_id_url.py`, the project root). My first pass reused `DB_DIR`
+for the new `sys.path` insert too, but it needed a *different* depth than
+`DB_DIR`'s own `.env`-finding purpose, and conflating the two put the
+wrong directory on `sys.path`. Caught this by actually invoking the
+moved scripts directly (not just `py_compile`, which doesn't exercise
+runtime import resolution) — the first attempt crashed with
+`ModuleNotFoundError: No module named 'db_helper'` for `omdb_api.py`. Fixed
+by splitting it into `SCRIPTS_DIR` (one level up, for the `sys.path`
+insert) and `DB_DIR` (two levels up, unchanged for `.env`).
+
+That same verification pass caused a real, if low-stakes, incident:
+testing `merge_duplicate_films.py --help` to confirm it still ran standalone
+actually executed a real merge, because this script doesn't use argparse
+and doesn't recognize `--help` as a flag — it silently ran its normal
+default (apply) behavior instead of showing usage. This connected to
+`localhost` per `database/.env` (confirmed before and after — not
+production), and merged 4 genuine duplicate-film groups that
+`merge_duplicate_films` would have merged on the next real pipeline run
+regardless, so it isn't believed to have corrupted anything, but it
+was an unintended, un-asked-for local DB write caused by an overly
+casual verification method. Correction going forward: verify a moved
+script's import-time behavior via `importlib.import_module` (which never
+triggers a script's own `if __name__ == "__main__"` block) instead of
+ever invoking one of these scripts directly as a subprocess, unless its
+flags are confirmed safe first.
+
+Verified (safely, via the above import-only method this time) that all 8
+`pipeline/` scripts and both `manual_fixes/` scripts import cleanly when
+only their own directory is seeded on `sys.path` — i.e. exactly what
+Python does automatically for a direct, standalone invocation, with no
+outside help. Also re-confirmed `run_all.py`'s own importlib-based runner
+resolves all 7 `ALL_STEPS` modules end to end.
+
+#### ORG-11. `README.md`'s structure trees are stale
+
+Regenerated both trees from the real current structure (walked the actual
+directories rather than trusting memory): added `docs/`, `openspec/`,
+`BACKLOG.md`, and `TROUBLESHOOTING.md` to the top-level tree, plus
+`database/scripts/pipeline/`/`manual_fixes/` (ORG-4) and `frontend/docs/`
+(ORG-16). Fixed the two stale references (`FilmHeader.tsx` → `FilmHero.tsx`;
+`useScreeningsData.ts`, which no longer exists, → the real
+`screeningsUrlState.ts`), added the missing `whats-on/` route and
+component folder, and filled in everything else that had drifted since —
+`components/screenings/` grew from 5 files to 9, `components/ui/` gained
+the rating badges, several top-level components (`MustSeesMenu.tsx`,
+`HeroGlow.tsx`, `SiteIntroBar.tsx`) were never listed at all. Also fixed
+the backend tree, stale for an unrelated reason (ORG-5's rename earlier in
+this same pass): `userModel.js`/`watchlistModel.js` → `user.js`/
+`watchlist.js`, added `screeningSelect.js` (existed but was never listed),
+filled in `utils/` (previously just "..."), and removed `prisma/migrations/`
+and `seed.ts`, neither of which exist — the real file is `seed.js`, with no
+migrations folder.
+
+---
+
+#### ORG-6. Two parallel, undifferentiated "lib" folders in the frontend
+
+Investigated whether there was ever a real client/server split rule behind
+`frontend/app/lib/` vs `frontend/lib/` before touching anything: checked
+every file's actual importers (12 of 14 `app/lib/` files were imported from
+both Server and `'use client'` Components), checked for the `server-only`
+package (never installed) and for genuine server-only dependencies (none —
+no DB access, no un-prefixed secrets), and found `app/lib/siteIntro.ts`
+itself carries `'use client'` while supposedly living in the "server" folder.
+No rule existed anywhere, written or implied — confirmed arbitrary historical
+accumulation (e.g. watchlist logic was split three ways: `app/lib/watchlist.ts`,
+`app/lib/guestWatchlist.ts`, `lib/hooks/useWatchlist.ts`, for no architectural
+reason).
+
+Consolidated into `frontend/lib/` (not `app/lib/`) since routes under `app/`
+should hold routing concerns, not general-purpose helpers — the more
+conventional Next.js layout. Moved all 14 files from `app/lib/` via `git mv`
+(no content changes), which let git track them as renames rather than
+delete+add. All imports used the `@/app/lib/...` alias consistently (no
+relative imports crossed file boundaries, confirmed by grep first), so every
+reference was mechanically rewritten to `@/lib/...` across `app/`,
+`components/`, `lib/`, and `tests/`; 3 prose comments referencing
+`frontend/app/lib/...` paths were fixed too. `app/lib/` is now gone (git
+doesn't track empty directories). Verified with `tsc --noEmit` (clean) and
+the full Jest suite (20 suites / 153 tests, all passing) before considering
+this done. Updated `README.md`'s frontend tree to show the single `lib/`
+folder.
+
+---
+
+#### ORG-14. "Specs" means unrelated things across three different doc trees
+
+Renamed both hand-written trees to free up "specs" for OpenSpec alone:
+`docs/specs/` → `docs/feature-notes/` (root — just `related-films.md`) and
+`frontend/docs/specs/` → `frontend/docs/feature-notes/` (`homepage-ssr.md`,
+`url-driven-filters.md`). Did this now rather than waiting on OpenSpec
+actually having content, since a rename is cheap and reversible and the
+ambiguity was already real (two different "specs" meanings existed before
+OpenSpec's empty one was even added). Did not touch `openspec/specs/`
+itself or migrate any content into it — that's still future work, not part
+of this rename.
+
+Updated every live reference to the old paths: `TROUBLESHOOTING.md`,
+`frontend/docs/seo-hub-pages.md`, the two renamed files' own internal
+cross-references, `README.md`'s project-structure trees, and source
+comments in `frontend/app/page.tsx`, `frontend/app/films/[id]/page.tsx`,
+`frontend/components/screenings/ScreeningsPageClient.tsx`,
+`frontend/lib/pagination.ts`, `frontend/lib/screenings.ts`,
+`frontend/lib/hooks/screeningsUrlState.ts`,
+`frontend/lib/hooks/useScreeningsUI.ts`, `backend/src/models/films.js`,
+`backend/src/models/screenings.js`. Also updated the two still-open
+backlog items that point at `related-films.md` as live future-work
+references (SEO-4, SEO-10). Left this category's own earlier "Done"
+write-ups (FE-1, SEO-3, ORG-13, ORG-16) referencing the old `docs/specs/...`
+paths as-is — those describe what was true at the time the work shipped,
+not a live pointer. Verified with `tsc --noEmit` and the full frontend
+(153 tests) and backend (102 tests) suites, all passing — this item only
+touched paths and comments, no logic.
+first.

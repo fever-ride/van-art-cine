@@ -339,7 +339,7 @@ This is a **layout-collapse + stale scroll coordinate** problem, not a routing p
 - `frontend/components/screenings/Filters.tsx` — debounced search without `onApply`
 - `frontend/components/screenings/Pagination.tsx` — button `blur()`
 - `frontend/components/screenings/ScreeningDateInput.tsx` — portaled date picker
-- `frontend/app/lib/formatDate.ts` — `todayYmdInDisplayTimezone`
+- `frontend/lib/formatDate.ts` — `todayYmdInDisplayTimezone`
 
 #### 1. Routing / search
 
@@ -452,7 +452,7 @@ const handlePageChange = (nextPage: number) => {
 
 ### Act 5 — The same bug came back after the SSR/URL-driven-filters rewrite
 
-**Context:** `frontend/app/page.tsx` was later rewritten as a Server Component (SSR of the screening list, all filter state moved into the URL — see `docs/specs/url-driven-filters.md`). The scroll-handling logic (`captureRowHeight`/`settleScrollAfterRefetch`) moved into the new `frontend/components/screenings/ScreeningsPageClient.tsx` largely as-is, but two things were lost in translation:
+**Context:** `frontend/app/page.tsx` was later rewritten as a Server Component (SSR of the screening list, all filter state moved into the URL — see `frontend/docs/feature-notes/url-driven-filters.md`). The scroll-handling logic (`captureRowHeight`/`settleScrollAfterRefetch`) moved into the new `frontend/components/screenings/ScreeningsPageClient.tsx` largely as-is, but two things were lost in translation:
 
 1. **`router.push`/`router.replace` inside `useScreeningsUI.setUI` had no `{ scroll: false }`.** Every filter or search commit reset scroll to the very top of the page (past the hero banner) — a plain reintroduction of Act 1, just in a new call site.
 2. **The `filterKey`-watching `useEffect` that called `captureRowHeight()` on every committed filter change (including debounced search) was dropped as "redundant"** during the rewrite, since Apply/Reset already call it via `onApply`. It was not redundant: search has no discrete click to hang a capture call on, so a search that shrank the result set while the reader was scrolled into the lower rows landed them back on the page footer — a plain reintroduction of Act 3/4.
@@ -573,8 +573,8 @@ Fixing the commit strategy meant re-reading and testing this code path closely, 
 
 - `database/scripts/http_retry.py` — shared retry/backoff for TMDB + OMDb requests
 - `database/scripts/db_helper.py` — `reconnect()`, `fetch_films_needing_omdb()`
-- `database/scripts/resolve_imdb_id_url.py` — `main()` per-row commit + reconnect
-- `database/scripts/omdb_api.py` — `OmdbQuotaExceeded`, `_write_with_reconnect()`, `_clean_text()` (HTML unescape), N/A filter, `--all` flag
+- `database/scripts/pipeline/resolve_imdb_id_url.py` — `main()` per-row commit + reconnect
+- `database/scripts/pipeline/omdb_api.py` — `OmdbQuotaExceeded`, `_write_with_reconnect()`, `_clean_text()` (HTML unescape), N/A filter, `--all` flag
 - `database/migrations/2026-07-21_add_omdb_synced_at_to_film.sql`
 
 ### Quick verify
@@ -612,7 +612,7 @@ A route segment's `loading.tsx` isn't just a nicer spinner — **its mere presen
 
 Deleted `app/films/[id]/loading.tsx`. The route's existing explicit `<Suspense fallback={<FilmPageSkeleton />}>` around the main content already covers "show something while this loads," without creating an outer Suspense boundary the page can't get in front of. Combined with:
 
-- `getFilmDetail` (`app/lib/films.ts`) attaching `.status` to the error it throws on a non-OK response, mirroring the backend's own `fetchJSON`/`err.status` convention (`backend/src/lib/*` / `app/lib/watchlist.ts`) — so callers can tell "doesn't exist" (404) apart from "backend unreachable" (anything else) instead of string-matching `error.message`.
+- `getFilmDetail` (`lib/films.ts`) attaching `.status` to the error it throws on a non-OK response, mirroring the backend's own `fetchJSON`/`err.status` convention (`backend/src/lib/*` / `lib/watchlist.ts`) — so callers can tell "doesn't exist" (404) apart from "backend unreachable" (anything else) instead of string-matching `error.message`.
 - `await getFilmDetail(...)` + `notFound()` at the top of the page component, before the `<Suspense>` it returns — this is the part that actually only works once `loading.tsx` is gone.
 - `generateMetadata` also checking the same condition (it runs independently of the page component — confirmed via debug logs showing both catch blocks fire) and falling back to `robots: { index: false }` for any *other* error, rather than a plain, indexable generic title.
 - A dedicated `app/films/[id]/not-found.tsx` with its own `noindex` metadata — previously there was only a client-side `error.tsx` string-matching `error.message.includes('404')`, which could get the *words* right but, per the above, never the status.
@@ -831,7 +831,7 @@ Impact if left alone:
   - Rio passes explicit ISO offsets, so it is not affected.
 
 Unrelated bug found at the same time: `formatLocal()` in
-`frontend/app/lib/watchlist.ts` formatted in the *visitor's* zone. It was
+`frontend/lib/watchlist.ts` formatted in the *visitor's* zone. It was
 unused, and has been deleted.
 
 ### Fix
@@ -845,7 +845,7 @@ per language:
 
 | Layer | File |
 |---|---|
-| Frontend display | `frontend/app/lib/formatDate.ts` (`displayTimeZoneFor`), constants in `frontend/app/lib/constants.ts` |
+| Frontend display | `frontend/lib/formatDate.ts` (`displayTimeZoneFor`), constants in `frontend/lib/constants.ts` |
 | Backend day → UTC range | `backend/src/utils/time.js` (`localMidnightToUtc`) |
 | Pipeline local → UTC | `database/scripts/vancouver_time.py`, used by `load_json.py` |
 
@@ -1081,3 +1081,70 @@ signs the user back in.
 - Sign in with items in the guest watchlist. The Watchlist buttons show the
   merged marks without a refresh. Sign out: they go back to guest marks. The
   watchlist and profile pages switch too.
+
+## Scheduled pipeline run failed right after the `database/scripts/` reorg
+
+### Symptom
+
+The next scheduled GitHub Actions pipeline run after merging the
+`database/scripts/pipeline/`/`manual_fixes/` reorg (BACKLOG.md ORG-4) failed
+in the enrichment step with exit code `1`:
+
+```
+Data directory not found: /home/runner/work/.../van-art-cine/database/data/latest
+```
+
+All three scrapers had completed successfully and written their JSON to the
+real location, `data/latest/` at the repo root — `load_json.py` was looking
+one directory too deep, under `database/`.
+
+### Cause
+
+`load_json.py` computed its own project-root path independently of the
+`sys.path` bootstrap added at the top of the file for the reorg:
+
+```python
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(os.path.dirname(SCRIPT_DIR))
+DATA_DIR = os.path.join(PROJECT_ROOT, "data", "latest")
+```
+
+This redefined `SCRIPT_DIR` (shadowing the `pathlib`-based one already set a
+few lines above for the `sys.path` fix) and walked up two directories from
+the file's own location. That was correct while the file lived at
+`database/scripts/load_json.py` (two levels under the repo root), but after
+ORG-4 moved it one level deeper, to `database/scripts/pipeline/load_json.py`,
+the same two-`dirname` walk landed on `database/` instead of the repo root.
+Every other script moved in that same reorg pass was checked for exactly
+this class of bug (see ORG-4's entry in BACKLOG.md) — this one was missed
+because the broken calculation lived in a separate `Config` block further
+down the file, not next to the `sys.path` fix the other scripts' review was
+focused on.
+
+### Fix
+
+Removed the shadowing `SCRIPT_DIR` redefinition and the `os.path`-based
+walk. `load_json.py` now derives `DATA_DIR` from the same `PROJECT_ROOT`
+`Path` object the top-of-file bootstrap already computes:
+
+```python
+PIPELINE_DIR = Path(__file__).resolve().parent
+SCRIPTS_DIR = PIPELINE_DIR.parent
+DB_DIR = SCRIPTS_DIR.parent
+PROJECT_ROOT = DB_DIR.parent
+...
+DATA_DIR = str(PROJECT_ROOT / "data" / "latest")
+```
+
+Verified by importing the module (not running it) and checking
+`DATA_DIR` resolves to the real repo-root `data/latest`, then calling
+`find_latest_files(DATA_DIR)` directly against the real local scrape
+output — it found the three expected files, with no database connection
+opened.
+
+### Prevention
+
+When a script moves to a new directory depth, grep it for *every* place it
+computes a path from its own location, not just the one tied to the
+`sys.path` fix — a file can have more than one independent "walk up to the
+project root" calculation, and they can drift out of sync with each other.
