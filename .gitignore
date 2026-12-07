@@ -17,6 +17,10 @@ yarn-error.log*
 __pycache__/
 *.py[cod]
 *$py.class
+.venv/
+
+# Pipeline run logs
+database/logs/
 
 # OS / editor cruft
 .DS_Store
@@ -29,3 +33,8 @@ data/*
 
 # Keep these files
 !data/README.md
+
+# Claude Code local settings — a past session's auto-allow list for a
+# Bash command recorded that command's full text, including a live DB
+# connection string with its password. Never commit this file.
+.claude/settings.local.json
