@@ -1,11 +1,20 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import Filters from '@/components/screenings/Filters';
 
+jest.mock('@/lib/formatDate', () => ({
+  todayYmdInDisplayTimezone: () => '2026-06-06',
+}));
+
 // Build a minimal UIState-like object
 function makeUI(overrides = {}) {
   return {
     q: '',
     cinemaIds: [],
+    genreValues: [],
+    languageValues: [],
+    eraValues: [],
+    minImdb: '',
+    minRt: '',
     filmId: '',
     date: '',
     from: '',
@@ -14,6 +23,7 @@ function makeUI(overrides = {}) {
     order: 'asc',
     mode: 'single',
     limit: 50,
+    view: 'table',
     ...overrides,
   };
 }
@@ -23,24 +33,23 @@ describe('Filters component', () => {
     jest.clearAllMocks();
   });
 
-  test('renders basic controls (search, cinemas, sort, order, mode, buttons)', () => {
+  test('renders basic controls (cinemas, sort, order, mode, buttons) and no search box', () => {
     const ui = makeUI();
-    const setUI = jest.fn();
-    const onApply = jest.fn();
+    const setFilters = jest.fn();
+    const onBeforeCommit = jest.fn();
 
     render(
       <Filters
         ui={ui}
-        setUI={setUI}
-        onApply={onApply}
+        setFilters={setFilters}
+        onBeforeCommit={onBeforeCommit}
         cinemaOptions={[]}
       />
     );
 
-    // Search input
-    expect(
-      screen.getByPlaceholderText('Enter a film title…')
-    ).toBeInTheDocument();
+    // Search moved out to the shared SearchBar
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    expect(screen.queryByText('Search')).not.toBeInTheDocument();
 
     // Cinemas label
     expect(screen.getByText('Cinemas')).toBeInTheDocument();
@@ -62,39 +71,10 @@ describe('Filters component', () => {
     ).toBeInTheDocument();
   });
 
-  test('updates search query and calls setUI after debounce when typing', () => {
-    jest.useFakeTimers();
-    const ui = makeUI({ q: '' });
-    const setUI = jest.fn();
-    const onApply = jest.fn();
-
-    render(
-      <Filters
-        ui={ui}
-        setUI={setUI}
-        onApply={onApply}
-        cinemaOptions={[]}
-      />
-    );
-
-    const input = screen.getByPlaceholderText('Enter a film title…');
-
-    fireEvent.change(input, { target: { value: 'Ozu' } });
-
-    expect(setUI).not.toHaveBeenCalled();
-
-    jest.advanceTimersByTime(400);
-
-    expect(setUI).toHaveBeenCalledTimes(1);
-    expect(setUI).toHaveBeenCalledWith({ q: 'Ozu' });
-
-    jest.useRealTimers();
-  });
-
   test('selecting and clearing cinemas updates the summary text', () => {
     const ui = makeUI();
-    const setUI = jest.fn();
-    const onApply = jest.fn();
+    const setFilters = jest.fn();
+    const onBeforeCommit = jest.fn();
 
     const cinemaOptions = [
       { id: 1, name: 'Cinema One' },
@@ -104,8 +84,8 @@ describe('Filters component', () => {
     render(
       <Filters
         ui={ui}
-        setUI={setUI}
-        onApply={onApply}
+        setFilters={setFilters}
+        onBeforeCommit={onBeforeCommit}
         cinemaOptions={cinemaOptions}
       />
     );
@@ -135,16 +115,16 @@ describe('Filters component', () => {
     ).toBeInTheDocument();
   });
 
-  test('Apply button sends local filters (except q) via setUI and calls onApply', () => {
+  test('Apply sends only the sidebar filters (never q) via setFilters and calls onBeforeCommit', () => {
     const ui = makeUI({ q: 'hello' });
-    const setUI = jest.fn();
-    const onApply = jest.fn();
+    const setFilters = jest.fn();
+    const onBeforeCommit = jest.fn();
 
     render(
       <Filters
         ui={ui}
-        setUI={setUI}
-        onApply={onApply}
+        setFilters={setFilters}
+        onBeforeCommit={onBeforeCommit}
         cinemaOptions={[]}
       />
     );
@@ -159,16 +139,18 @@ describe('Filters component', () => {
     const applyButton = screen.getByRole('button', { name: 'Apply' });
     fireEvent.click(applyButton);
 
-    expect(setUI).toHaveBeenCalledTimes(1);
-    expect(setUI).toHaveBeenCalledWith({
-      ...ui,
+    expect(setFilters).toHaveBeenCalledTimes(1);
+    const { q, ...sidebarFields } = ui;
+    expect(setFilters).toHaveBeenCalledWith({
+      ...sidebarFields,
       sort: 'title',
       order: 'desc',
     });
-    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(setFilters.mock.calls[0][0]).not.toHaveProperty('q');
+    expect(onBeforeCommit).toHaveBeenCalledTimes(1);
   });
 
-  test('Reset button resets filters to default values and calls setUI + onApply', () => {
+  test('Reset button resets filters to default values and calls setFilters + onBeforeCommit', () => {
     const ui = makeUI({
       q: 'something',
       cinemaIds: ['1', '2'],
@@ -182,14 +164,14 @@ describe('Filters component', () => {
       limit: 99,
     });
 
-    const setUI = jest.fn();
-    const onApply = jest.fn();
+    const setFilters = jest.fn();
+    const onBeforeCommit = jest.fn();
 
     render(
       <Filters
         ui={ui}
-        setUI={setUI}
-        onApply={onApply}
+        setFilters={setFilters}
+        onBeforeCommit={onBeforeCommit}
         cinemaOptions={[]}
       />
     );
@@ -197,10 +179,16 @@ describe('Filters component', () => {
     const resetButton = screen.getByRole('button', { name: 'Reset' });
     fireEvent.click(resetButton);
 
-    expect(setUI).toHaveBeenCalledTimes(1);
-    expect(setUI).toHaveBeenCalledWith({
-      q: '',
+    expect(setFilters).toHaveBeenCalledTimes(1);
+    // Reset clears the sidebar only; the search term is left alone.
+    expect(setFilters.mock.calls[0][0]).not.toHaveProperty('q');
+    expect(setFilters).toHaveBeenCalledWith({
       cinemaIds: [],
+      genreValues: [],
+      languageValues: [],
+      eraValues: [],
+      minImdb: '',
+      minRt: '',
       filmId: '',
       date: '',
       from: '',
@@ -210,7 +198,7 @@ describe('Filters component', () => {
       mode: 'single',
       limit: ui.limit,
     });
-    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onBeforeCommit).toHaveBeenCalledTimes(1);
 
     // Summary text also reflects cleared cinemas
     expect(
@@ -218,16 +206,35 @@ describe('Filters component', () => {
     ).toBeInTheDocument();
   });
 
-  test('switching between Single date and Date range toggles date inputs', () => {
-    const ui = makeUI({ mode: 'single' });
-    const setUI = jest.fn();
-    const onApply = jest.fn();
+  test('renders custom date pickers instead of native date inputs', () => {
+    const ui = makeUI({ mode: 'range', from: '2026-06-10', to: '2026-06-12' });
+    const setFilters = jest.fn();
+    const onBeforeCommit = jest.fn();
 
     const { container } = render(
       <Filters
         ui={ui}
-        setUI={setUI}
-        onApply={onApply}
+        setFilters={setFilters}
+        onBeforeCommit={onBeforeCommit}
+        cinemaOptions={[]}
+      />
+    );
+
+    expect(container.querySelectorAll('input[type="date"]')).toHaveLength(0);
+    expect(screen.getByText('Jun 10, 2026')).toBeInTheDocument();
+    expect(screen.getByText('Jun 12, 2026')).toBeInTheDocument();
+  });
+
+  test('switching between Single date and Date range toggles date inputs', () => {
+    const ui = makeUI({ mode: 'single' });
+    const setFilters = jest.fn();
+    const onBeforeCommit = jest.fn();
+
+    const { container } = render(
+      <Filters
+        ui={ui}
+        setFilters={setFilters}
+        onBeforeCommit={onBeforeCommit}
         cinemaOptions={[]}
       />
     );
@@ -236,40 +243,80 @@ describe('Filters component', () => {
     const rangeRadio = screen.getByLabelText('Date range');
 
     expect(singleRadio).toBeChecked();
-    // In "single" mode there should be 1 date input
     expect(
-      container.querySelectorAll('input[type="date"]').length
+      container.querySelectorAll('button[aria-haspopup="dialog"]').length
     ).toBe(1);
 
-    // Switch to "range" mode
     fireEvent.click(rangeRadio);
 
     expect(rangeRadio).toBeChecked();
-    // In "range" mode there should be 2 date inputs
     expect(
-      container.querySelectorAll('input[type="date"]').length
+      container.querySelectorAll('button[aria-haspopup="dialog"]').length
     ).toBe(2);
   });
 
-  test('buttons are disabled and label changes when loading is true', () => {
+  test('buttons are disabled (label unchanged) while cinemas are loading', () => {
     const ui = makeUI();
-    const setUI = jest.fn();
-    const onApply = jest.fn();
+    const setFilters = jest.fn();
+    const onBeforeCommit = jest.fn();
 
     render(
       <Filters
         ui={ui}
-        setUI={setUI}
-        onApply={onApply}
+        setFilters={setFilters}
+        onBeforeCommit={onBeforeCommit}
         cinemaOptions={[]}
         loading={true}
       />
     );
 
     const resetButton = screen.getByRole('button', { name: 'Reset' });
-    const applyButton = screen.getByRole('button', { name: 'Applying…' });
+    const applyButton = screen.getByRole('button', { name: 'Apply' });
 
     expect(resetButton).toBeDisabled();
     expect(applyButton).toBeDisabled();
+  });
+
+  test('"Applying…" shows exactly while its own pending flag (pending.filters) is true', () => {
+    const base = { ui: makeUI(), setFilters: jest.fn(), onBeforeCommit: jest.fn(), cinemaOptions: [] };
+    const { rerender } = render(<Filters {...base} pending={false} />);
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled();
+    rerender(<Filters {...base} pending={true} />);
+    expect(screen.getByRole('button', { name: 'Applying…' })).toBeDisabled();
+  });
+
+  describe('unapplied draft survives re-renders', () => {
+    const cinemas = [
+      { id: 1, name: 'Rio Theatre' },
+      { id: 2, name: 'VIFF Centre' },
+    ];
+    const tickRio = () => fireEvent.click(screen.getByLabelText(/Rio Theatre/));
+    const rioBox = () => screen.getByLabelText(/Rio Theatre/);
+
+    test('re-render with an equal (new-identity) ui keeps the draft', () => {
+      const props = { setFilters: jest.fn(), onBeforeCommit: jest.fn(), cinemaOptions: cinemas };
+      const { rerender } = render(<Filters ui={makeUI()} {...props} />);
+      tickRio();
+      expect(rioBox()).toBeChecked();
+      rerender(<Filters ui={makeUI()} {...props} />);
+      expect(rioBox()).toBeChecked();
+    });
+
+    test('a search-only URL change (q) keeps the draft', () => {
+      const props = { setFilters: jest.fn(), onBeforeCommit: jest.fn(), cinemaOptions: cinemas };
+      const { rerender } = render(<Filters ui={makeUI()} {...props} />);
+      tickRio();
+      rerender(<Filters ui={makeUI({ q: 'the' })} {...props} />);
+      expect(rioBox()).toBeChecked();
+    });
+
+    test('a real filter change from the URL (Apply / back) re-syncs the draft', () => {
+      const props = { setFilters: jest.fn(), onBeforeCommit: jest.fn(), cinemaOptions: cinemas };
+      const { rerender } = render(<Filters ui={makeUI()} {...props} />);
+      tickRio();
+      rerender(<Filters ui={makeUI({ cinemaIds: ['2'] })} {...props} />);
+      expect(rioBox()).not.toBeChecked();
+      expect(screen.getByLabelText(/VIFF Centre/)).toBeChecked();
+    });
   });
 });

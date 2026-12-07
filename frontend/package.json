@@ -12,15 +12,18 @@
     "test:coverage": "jest --coverage"
   },
   "dependencies": {
+    "@base-ui/react": "^1.8.0",
     "@mdx-js/loader": "^3.1.1",
     "@mdx-js/react": "^3.1.1",
     "@next/mdx": "^16.0.1",
     "@types/mdx": "^2.0.13",
+    "@vercel/analytics": "^2.0.1",
     "date-fns": "^4.1.0",
     "date-fns-tz": "^3.2.0",
     "gray-matter": "^4.0.3",
     "next": "^15.5.7",
     "react": "^19.2.1",
+    "react-day-picker": "^9.14.0",
     "react-dom": "^19.2.1",
     "react-server-dom-webpack": "^19.2.1",
     "rehype-autolink-headings": "^7.1.0",

@@ -8,14 +8,17 @@ import {
   apiUpdateMyPassword, 
   apiDeleteMyAccount,
   User
-} from '@/app/lib/profile';
-import { Noto_Sans } from 'next/font/google';
+} from '@/lib/profile';
 import { Card, Input, Button } from '@/components/ui';
+import { useAuth } from '@/components/auth/AuthProvider';
 
-const noto = Noto_Sans({ subsets: ['latin'], weight: ['400', '600', '700'] });
 
 export default function ProfilePage() {
   const router = useRouter();
+  // Re-load whenever who's signed in changes, so signing out while on this
+  // page drops to "not logged in" right away instead of after a refresh.
+  const { status: authStatus, user: authUser, signOut } = useAuth();
+  const uid = authUser?.uid ?? null;
 
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,8 +41,18 @@ export default function ProfilePage() {
   const [deleteMessage, setDeleteMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    if (authStatus === 'loading') return;
     let cancelled = false;
 
+    if (authStatus === 'guest') {
+      setUser(null);
+      setLoadError('You are not logged in.');
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setLoadError(null);
     (async () => {
       try {
         const u = await apiGetMyProfile();
@@ -65,7 +78,7 @@ export default function ProfilePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authStatus, uid]);
 
   async function handleSaveName(e: React.FormEvent) {
     e.preventDefault();
@@ -124,8 +137,8 @@ export default function ProfilePage() {
     setDeleting(true);
     try {
       await apiDeleteMyAccount();
+      await signOut(); // clear cookies + shared auth state everywhere
       router.push('/');
-      router.refresh();
     } catch (e: unknown) {
       const err = e as Error;
       setDeleteMessage(err.message || 'Could not delete account.');
@@ -135,7 +148,7 @@ export default function ProfilePage() {
 
   if (loading) {
     return (
-      <main className={`${noto.className} mx-auto max-w-3xl px-4 py-8`}>
+      <main className="mx-auto max-w-3xl px-4 py-8">
         <h1 className="text-2xl font-semibold text-primary">My Profile</h1>
         <p className="mt-4 text-sm text-muted">Loading your profile…</p>
       </main>
@@ -144,7 +157,7 @@ export default function ProfilePage() {
 
   if (loadError || !user) {
     return (
-      <main className={`${noto.className} mx-auto max-w-3xl px-4 py-8`}>
+      <main className="mx-auto max-w-3xl px-4 py-8">
         <h1 className="text-2xl font-semibold text-primary">My Profile</h1>
         <p className="mt-4 text-sm text-error-text">
           {loadError || 'You are not logged in.'}
@@ -156,7 +169,7 @@ export default function ProfilePage() {
   const nameChanged = (user.name ?? '') !== nameInput.trim();
 
   return (
-    <main className={`${noto.className} mx-auto max-w-4xl px-4 py-8`}>
+    <main className="mx-auto max-w-4xl px-4 py-8">
       <header className="mb-8">
         <h1 className="text-3xl font-bold text-primary">My Profile</h1>
         <p className="mt-2 text-base text-muted">

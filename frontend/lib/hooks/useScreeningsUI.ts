@@ -1,105 +1,126 @@
 'use client';
 
-import { useState, useCallback } from 'react';
-import type { SortKey, Order } from '@/app/lib/screenings';
+import { useCallback, useTransition } from 'react';
+import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import {
+  parseUIStateFromSearchParams,
+  serializeUIStateToSearchParams,
+  type Mode,
+  type UIState,
+} from './screeningsUrlState';
 
 /**
  * Screenings UI State Management
  *
- * Custom hook for managing filter, sort, and display state for the screenings page.
+ * Reads and writes filter, sort, and display state for the screenings page
+ * through the URL, so that a given filtered view has its own address: it can
+ * be bookmarked, shared, and stepped through with the browser's back and
+ * forward buttons. See frontend/docs/feature-notes/url-driven-filters.md for the full
+ * reasoning; `page` (pagination) already worked this way before this hook
+ * did and is unaffected here.
  *
- * Responsibilities:
- * - Owns all UI-related fields:
- *   - `mode`: 'single' vs 'range' date mode
- *   - `date` / `from` / `to`: single date or date range
- *   - `q`: search query
- *   - `cinemaIds`: selected cinema IDs
- *   - `filmId`: specific film filter
- *   - `sort`: sort key (time, title, imdb, rt, votes, year)
- *   - `order`: sort direction
- *   - `limit`: page size
- * - Exposes a single `setUI` helper that accepts either:
- *   - a partial patch object
- *   - a functional updater `(prev: UIState) => UIState`
+ * `ui` is derived fresh from the current URL on every render, via
+ * `parseUIStateFromSearchParams`, rather than owned as local component
+ * state. The URL is the one shared source of truth for the results.
  *
- * This hook is intentionally UI-only: it does not perform any data fetching
- * and is composed with `useScreeningsData` to actually load screenings.
+ * Writes are split by OWNER, each with its own React transition, so each
+ * control gets its own pending flag and can only write its own fields:
+ *
+ * - `setSearch(q)`  — the search box. Writes only `q`. `router.replace`
+ *   (fires as typing pauses; shouldn't add a history entry per keystroke).
+ * - `setFilters(p)` — filter sidebar / sheet / film-view facets. Writes
+ *   everything except `q` and `view`. `router.push` (Apply is a discrete,
+ *   back-button-able action).
+ * - `setView(v)`    — the Movies/Showtimes toggle. Writes only `view`.
+ *
+ * `pending.search` / `pending.filters` / `pending.view` are true only
+ * while THAT owner's navigation is in flight; `pending.any` is for page
+ * level concerns (e.g. holding layout height during any refetch).
+ * Note: React currently entangles transitions that overlap in time, so if
+ * two owners navigate at the same moment both may report pending until
+ * both settle — that is accurate (both are waiting), not cross-talk.
+ *
+ * Every write starts back at page 1 (drops `page`) and never scrolls to
+ * the top (`scroll: false`).
  */
 
-// ============================================================================
-// Types
-// ============================================================================
+export type { Mode, UIState };
 
-/** Display mode for date selection */
-export type Mode = 'single' | 'range';
+/** Fields owned by the filter UIs (everything but the search term and view). */
+export type FiltersState = Omit<UIState, 'q' | 'view'>;
 
-/** UI state for screenings filters and display options */
-export type UIState = {
-  mode: Mode;              // Date selection mode
-  date: string;            // Single date (YYYY-MM-DD)
-  from: string;            // Range start date
-  to: string;              // Range end date
-  q: string;               // Search query
-  cinemaIds: string[];     // Selected cinema IDs
-  filmId: string;          // Specific film filter
-  sort: SortKey;           // Sort field
-  order: Order;            // Sort direction
-  limit: number;           // Results per page
+export type SetFilters = (
+  patch: Partial<FiltersState> | ((s: FiltersState) => Partial<FiltersState>)
+) => void;
+export type SetSearch = (q: string) => void;
+export type SetView = (view: UIState['view']) => void;
+
+export type ScreeningsPending = {
+  search: boolean;
+  filters: boolean;
+  view: boolean;
+  any: boolean;
 };
 
-/** 
- * State updater function
- * Accepts either a partial state object or an updater function
- */
-export type SetUI = (patch: Partial<UIState> | ((s: UIState) => UIState)) => void;
-
-// ============================================================================
-// Default State
-// ============================================================================
-
-const defaultUI: UIState = {
-  mode: 'single',
-  date: '',
-  from: '',
-  to: '',
-  q: '',
-  cinemaIds: [],
-  filmId: '',
-  sort: 'time',
-  order: 'asc',
-  limit: 20,
-};
-
-// ============================================================================
-// Hook
-// ============================================================================
+function filtersOf(ui: UIState): FiltersState {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { q, view, ...rest } = ui;
+  return rest;
+}
 
 /**
- * Hook for managing screenings page UI state
- * 
- * @param defaultValues - Optional initial state overrides
- * @returns Object with current state and setter function
- * 
- * @example
- * ```tsx
- * const { ui, setUI } = useScreeningsUI({ mode: 'range' });
- * 
- * // Update with object
- * setUI({ q: 'Parasite' });
- * 
- * // Update with function
- * setUI(s => ({ ...s, limit: s.limit + 20 }));
- * ```
+ * @param defaultValues - Optional fallback values for fields the URL does
+ * not specify, in place of the global default. A value the URL actually
+ * specifies always wins over this.
  */
 export function useScreeningsUI(defaultValues?: Partial<UIState>) {
-  const [ui, setUiState] = useState<UIState>({ ...defaultUI, ...defaultValues });
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [searchPending, startSearch] = useTransition();
+  const [filtersPending, startFilters] = useTransition();
+  const [viewPending, startView] = useTransition();
 
-  // Memoized setter supports both object and function updates
-  const setUI = useCallback(
-    (patch: Partial<UIState> | ((s: UIState) => UIState)) =>
-      setUiState((s) => (typeof patch === 'function' ? patch(s) : { ...s, ...patch })),
-    []
+  const ui = parseUIStateFromSearchParams(searchParams, defaultValues);
+
+  const navigate = useCallback(
+    (next: UIState, mode: 'push' | 'replace', start: (cb: () => void) => void) => {
+      const qs = serializeUIStateToSearchParams(next).toString();
+      const url = qs ? `${pathname}?${qs}` : pathname;
+      start(() => {
+        router[mode](url, { scroll: false });
+      });
+    },
+    [pathname, router]
   );
 
-  return { ui, setUI };
+  const setSearch = useCallback<SetSearch>(
+    (q) => navigate({ ...ui, q }, 'replace', startSearch),
+    [ui, navigate]
+  );
+
+  const setFilters = useCallback<SetFilters>(
+    (patch) => {
+      const resolved = typeof patch === 'function' ? patch(filtersOf(ui)) : patch;
+      // Runtime guard on top of the type: filters can never touch q / view.
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { q, view, ...owned } = resolved as Partial<UIState>;
+      navigate({ ...ui, ...owned }, 'push', startFilters);
+    },
+    [ui, navigate]
+  );
+
+  const setView = useCallback<SetView>(
+    (view) => navigate({ ...ui, view }, 'push', startView),
+    [ui, navigate]
+  );
+
+  const pending: ScreeningsPending = {
+    search: searchPending,
+    filters: filtersPending,
+    view: viewPending,
+    any: searchPending || filtersPending || viewPending,
+  };
+
+  return { ui, setSearch, setFilters, setView, pending };
 }

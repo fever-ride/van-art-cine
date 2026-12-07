@@ -1,19 +1,18 @@
 'use client';
 
+import { createPortal } from 'react-dom';
 import { useState } from 'react';
-import { apiLogin } from '@/app/lib/auth';
-import { isErrorLike } from '@/app/lib/typeGuards';
-import { useRouter } from 'next/navigation';
+import { useAuth } from '@/components/auth/AuthProvider';
+import { isErrorLike } from '@/lib/typeGuards';
 import { Input, Button } from '@/components/ui';
 
 type Props = {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess?: () => void;
 };
 
-export default function SignInDropdown({ isOpen, onClose, onSuccess }: Props) {
-  const router = useRouter();
+export default function SignInDropdown({ isOpen, onClose }: Props) {
+  const { signIn } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -24,10 +23,8 @@ export default function SignInDropdown({ isOpen, onClose, onSuccess }: Props) {
     setErr(null);
     setLoading(true);
     try {
-      await apiLogin({ email, password });
+      await signIn({ email, password });
       onClose();
-      onSuccess?.();
-      router.refresh();
     } catch (err: unknown) {
       if (isErrorLike(err)) {
         setErr(err.message);
@@ -43,23 +40,26 @@ export default function SignInDropdown({ isOpen, onClose, onSuccess }: Props) {
 
   if (!isOpen) return null;
 
-  return (
+  // Portal to <body>: the sticky header uses backdrop-filter, which makes
+  // it the containing block for position:fixed descendants, so a fixed
+  // overlay rendered inside it would be clipped to the header.
+  return createPortal(
     <>
       {/* Overlay */}
       <div
-        className="fixed inset-0 bg-primary/60 backdrop-blur-sm z-40 transition-opacity"
+        className="fixed inset-0 z-[100] bg-primary/60 backdrop-blur-sm transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Dropdown Form */}
-      <div className="fixed top-[140px] left-0 right-0 z-50 animate-slide-down">
-        <div className="mx-auto max-w-4xl px-4">
-          <div className="relative rounded-card border border-border bg-[#1a1a1a] p-6 shadow-2xl">
+      <div className="pointer-events-none fixed inset-0 z-[101] overflow-y-auto">
+        <div className="pointer-events-auto mx-auto mt-16 mb-8 max-w-4xl px-4 animate-slide-down sm:mt-24">
+          <div className="relative rounded-card border border-border bg-hero-bg p-6 shadow-2xl">
             {/* Close button */}
             <button
               onClick={onClose}
-              className="absolute right-4 top-4 text-gray-400 hover:text-white transition-colors"
+              className="absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center text-white/55 hover:text-white transition-colors"
               aria-label="Close"
             >
               <svg
@@ -87,7 +87,7 @@ export default function SignInDropdown({ isOpen, onClose, onSuccess }: Props) {
               <div className="flex flex-col md:flex-row md:items-end gap-4">
                 {/* Email field */}
                 <div className="flex-1">
-                  <label htmlFor="email" className="block text-sm font-medium text-gray-300 mb-2">
+                  <label htmlFor="email" className="block text-sm font-medium text-white/70 mb-2">
                     Email
                   </label>
                   <Input
@@ -98,13 +98,13 @@ export default function SignInDropdown({ isOpen, onClose, onSuccess }: Props) {
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="your@email.com"
                     autoComplete="email"
-                    className="bg-white/10 border-white/20 text-white placeholder:text-gray-400"
+                    className="bg-white/10 border-white/20 text-white placeholder:text-white/40"
                   />
                 </div>
 
                 {/* Password field */}
                 <div className="flex-1">
-                  <label htmlFor="password" className="block text-sm font-medium text-gray-300 mb-2">
+                  <label htmlFor="password" className="block text-sm font-medium text-white/70 mb-2">
                     Password
                   </label>
                   <Input
@@ -115,7 +115,7 @@ export default function SignInDropdown({ isOpen, onClose, onSuccess }: Props) {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     autoComplete="current-password"
-                    className="bg-white/10 border-white/20 text-white placeholder:text-gray-400"
+                    className="bg-white/10 border-white/20 text-white placeholder:text-white/40"
                   />
                 </div>
 
@@ -137,6 +137,7 @@ export default function SignInDropdown({ isOpen, onClose, onSuccess }: Props) {
           </div>
         </div>
       </div>
-    </>
+    </>,
+    document.body
   );
 }

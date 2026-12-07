@@ -1,7 +1,8 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import NavBar from '@/components/NavBar';
-import { apiMe, apiLogout } from '@/app/lib/auth';
+import { AuthProvider } from '@/components/auth/AuthProvider';
+import { apiMe, apiLogout } from '@/lib/auth';
 
 // Mock next/navigation
 jest.mock('next/navigation', () => ({
@@ -40,10 +41,20 @@ jest.mock('next/font/google', () => ({
 }));
 
 // Mock auth API
-jest.mock('@/app/lib/auth', () => ({
+jest.mock('@/lib/auth', () => ({
   apiMe: jest.fn(),
   apiLogout: jest.fn(),
+  apiLogin: jest.fn(),
+  apiRegister: jest.fn(),
 }));
+
+// NavBar reads auth from the app-wide provider (as in app/layout.tsx).
+const renderNav = () =>
+  render(
+    <AuthProvider>
+      <NavBar />
+    </AuthProvider>,
+  );
 
 describe('NavBar Component', () => {
   beforeEach(() => {
@@ -53,7 +64,7 @@ describe('NavBar Component', () => {
   test('displays Sign in and Create account when user is not authenticated', async () => {
     apiMe.mockResolvedValue({ user: null });
 
-    render(<NavBar />);
+    renderNav();
 
     await waitFor(() => {
       expect(apiMe).toHaveBeenCalled();
@@ -62,17 +73,19 @@ describe('NavBar Component', () => {
     expect(screen.getByText('Sign in')).toBeInTheDocument();
     expect(screen.getByText('Create account')).toBeInTheDocument();
     expect(screen.queryByText('Sign out')).not.toBeInTheDocument();
+    expect(screen.queryByText('My Profile')).not.toBeInTheDocument();
   });
 
   test('displays Sign out when user is authenticated', async () => {
     apiMe.mockResolvedValue({ user: { id: 1, name: 'Test User' } });
 
-    render(<NavBar />);
+    renderNav();
 
     await waitFor(() => {
       expect(screen.getByText('Sign out')).toBeInTheDocument();
     });
 
+      expect(screen.getByText('My Profile')).toBeInTheDocument();
     expect(screen.queryByText('Sign in')).not.toBeInTheDocument();
     expect(screen.queryByText('Create account')).not.toBeInTheDocument();
   });
@@ -80,7 +93,7 @@ describe('NavBar Component', () => {
   test('shows common navigation links for all users', async () => {
     apiMe.mockResolvedValue({ user: null });
 
-    render(<NavBar />);
+    renderNav();
 
     await waitFor(() => {
       expect(apiMe).toHaveBeenCalled();
@@ -94,10 +107,10 @@ describe('NavBar Component', () => {
     apiMe.mockResolvedValue({ user: { id: 1 } });
     apiLogout.mockResolvedValue({ ok: true });
 
-    render(<NavBar />);
+    renderNav();
 
-    const signOutButton = await screen.findByText('Sign out');
-    fireEvent.click(signOutButton);
+    const logoutButton = await screen.findByText('Sign out');
+    fireEvent.click(logoutButton);
 
     expect(apiLogout).toHaveBeenCalledTimes(1);
 
@@ -113,7 +126,7 @@ describe('NavBar Component', () => {
 
     apiMe.mockResolvedValue({ user: null });
 
-    render(<NavBar />);
+    renderNav();
 
     await waitFor(() => {
       expect(apiMe).toHaveBeenCalled();
@@ -123,4 +136,17 @@ describe('NavBar Component', () => {
     expect(aboutLink).toHaveClass('bg-primary');
     expect(aboutLink).toHaveClass('text-white');
   });
+
+  test('sign out still signs out locally when the request fails (expired session)', async () => {
+    // Regression: logout must clear local auth state even when the request fails.
+    apiMe.mockResolvedValue({ user: { uid: 1 } });
+    apiLogout.mockRejectedValue(new Error('Logout failed: 401'));
+
+    renderNav();
+    fireEvent.click(await screen.findByText('Sign out'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Sign in')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('My Profile')).not.toBeInTheDocument();
 });

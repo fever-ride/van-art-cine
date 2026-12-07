@@ -2,51 +2,50 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { apiLogout, apiMe } from '@/app/lib/auth';
-import { Noto_Sans } from 'next/font/google';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { Button, getButtonClassName } from '@/components/ui';
 import SignInDropdown from '@/components/auth/SignInDropdown';
 import CreateAccountModal from '@/components/auth/CreateAccountModal';
+import MustSeesMenu from '@/components/MustSeesMenu';
 
-const noto = Noto_Sans({ subsets: ['latin'], weight: ['400', '600', '700'] });
 
 export default function NavBar() {
-  const [isAuthed, setIsAuthed] = useState(false);
+  const { status, signOut } = useAuth();
+  const isAuthed = status === 'authed';
   const [showSignIn, setShowSignIn] = useState(false);
   const [showCreateAccount, setShowCreateAccount] = useState(false);
   const pathname = usePathname();
+  const headerRef = useRef<HTMLElement>(null);
 
-  const checkAuth = async () => {
-    try {
-      const data = await apiMe();
-      setIsAuthed(!!data?.user);
-    } catch {
-      setIsAuthed(false);
-    }
-  };
-
+  // Publish the header's real height as --header-h so sticky offsets and
+  // scroll targets elsewhere (filters sidebar, results jump) never guess it.
   useEffect(() => {
-    checkAuth();
-  }, [pathname]);
+    const el = headerRef.current;
+    if (!el) return;
+    const publish = () =>
+      document.documentElement.style.setProperty('--header-h', `${el.offsetHeight}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
-  async function handleLogout() {
-    await apiLogout();
-    setIsAuthed(false);
-  }
 
   const isActive = (href: string) => pathname === href;
   const pill =
-    'whitespace-nowrap px-3 py-1.5 text-sm font-medium text-muted hover:bg-primary hover:text-white transition-colors';
+    'inline-flex min-h-10 items-center whitespace-nowrap px-3 text-sm font-medium text-muted hover:bg-primary hover:text-white transition-colors';
 
   return (
     <header
-      className={`${noto.className} sticky top-0 z-50 border-b border-border-subtle bg-surface backdrop-blur supports-[backdrop-filter]:bg-surface/75 shadow-[0_10px_24px_rgba(0,0,0,0.04)]`}
+      ref={headerRef}
+      className="sticky top-0 z-50 border-b border-rule bg-surface backdrop-blur supports-[backdrop-filter]:bg-surface/85"
     >
-      <div className="mx-auto max-w-7xl">
-        {/* Row 1: Brand (left) + Auth (right) */}
-        <div className="flex flex-wrap items-center justify-between gap-4 py-1">
+      <div className="mx-auto max-w-7xl px-4 md:px-6">
+        {/* Row 1: Brand (left) + Auth (right). Never wraps: on phones the
+            tagline hides and "Create account" shortens to "Join". */}
+        <div className="flex items-center justify-between gap-3 py-2">
           {/* Brand block (logo + wordmark + tagline) */}
           <Link href="/" className="group flex min-w-0 items-center gap-3">
             <Image
@@ -54,21 +53,27 @@ export default function NavBar() {
               alt="The Cinephile’s Van logo"
               width={40}
               height={40}
-              className="shrink-0"
+              className="h-9 w-9 shrink-0 sm:h-10 sm:w-10"
               priority
             />
             <div className="min-w-0">
-              <div className="text-[20px] font-semibold leading-none tracking-tight text-primary">
+              <div className="truncate text-[17px] font-semibold leading-none tracking-tight text-primary sm:text-[20px]">
                 The Cinephile’s Van
               </div>
-              <div className="mt-1 text-[12px] leading-tight text-muted">
+              <div className="mt-1 hidden text-[12px] leading-tight text-muted sm:block">
                 Rolling through Vancouver’s film scene
               </div>
             </div>
           </Link>
 
           {/* Auth actions */}
-          <div className="flex shrink-0 items-center gap-3">
+          {/* Hidden (space kept) until auth is known, so signed-in users
+              don't see "Sign in" flash on every page load. */}
+          <div
+            className={`flex shrink-0 items-center gap-2 sm:gap-3 ${
+              status === 'loading' ? 'invisible' : ''
+            }`}
+          >
             {!isAuthed ? (
               <>
                 <button
@@ -81,11 +86,12 @@ export default function NavBar() {
                   onClick={() => setShowCreateAccount(true)}
                   className={getButtonClassName({ variant: 'primary', size: 'sm' })}
                 >
-                  Create account
+                  <span className="sm:hidden">Join</span>
+                  <span className="hidden sm:inline">Create account</span>
                 </button>
               </>
             ) : (
-              <Button variant="outline" size="sm" onClick={handleLogout}>
+              <Button variant="outline" size="sm" onClick={signOut}>
                 Sign out
               </Button>
             )}
@@ -96,19 +102,19 @@ export default function NavBar() {
         <SignInDropdown
           isOpen={showSignIn}
           onClose={() => setShowSignIn(false)}
-          onSuccess={checkAuth}
         />
 
         {/* Create Account Modal */}
         <CreateAccountModal
           isOpen={showCreateAccount}
           onClose={() => setShowCreateAccount(false)}
-          onSuccess={checkAuth}
         />
 
         {/* Row 2: Section menu */}
-        <div className="-mx-4 border-t border-border-light px-4">
-          <nav className="flex snap-x snap-mandatory items-center gap-2 overflow-x-auto">
+        <div className="border-t border-border-light">
+          <nav className="-ml-3 flex snap-x snap-mandatory items-center gap-1 overflow-x-auto [scrollbar-width:none] sm:gap-2">
+            <MustSeesMenu />
+
             <Link
               href="/watchlist"
               target="_blank"

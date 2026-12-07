@@ -1,83 +1,91 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import type { UIState, SetUI } from '@/lib/hooks/useScreeningsUI';
-import { Card, Input, Button } from '@/components/ui';
+import { useState, useEffect, useRef, useLayoutEffect } from 'react';
+import type { UIState, SetFilters } from '@/lib/hooks/useScreeningsUI';
+import { todayYmdInDisplayTimezone } from '@/lib/formatDate';
+import ScreeningDateInput from '@/components/screenings/ScreeningDateInput';
+import { Card, Button } from '@/components/ui';
 
 type CinemaOption = { id: number; name: string };
 
 type Props = {
   ui: UIState;
-  setUI: SetUI;
-  onApply: () => void;
+  setFilters: SetFilters;
+  onBeforeCommit: () => void;
   loading?: boolean;
+  /** True while an Apply/Reset from the filters is navigating
+   * (`pending.filters` — its own transition, never search's). */
+  pending?: boolean;
   cinemaOptions?: CinemaOption[];
+  /** Called after Apply or Reset commits (e.g. to close the mobile sheet). */
+  onCommitted?: () => void;
+  /** Render without the Card chrome (inside the mobile sheet). */
+  bare?: boolean;
 };
 
 export default function Filters({
   ui,
-  setUI,
-  onApply,
+  setFilters,
+  onBeforeCommit,
   loading,
+  pending,
   cinemaOptions = [],
+  onCommitted,
+  bare = false,
 }: Props) {
-  const [localUI, setLocalUI] = useState<Omit<UIState, 'q'>>({
-    cinemaIds: ui.cinemaIds,
-    filmId: ui.filmId,
-    date: ui.date,
-    from: ui.from,
-    to: ui.to,
-    sort: ui.sort,
-    order: ui.order,
-    mode: ui.mode,
-    limit: ui.limit,
-  });
+  // Draft of the sidebar's filters, committed to the URL only on Apply.
+  // It is re-synced from the URL only when the sidebar's own fields change
+  // *by value* (Apply, browser back/forward) — not on every render, and not
+  // when only the search term `q` changes. `ui` is re-parsed from the URL on
+  // every render (new object identity each time), so depending on `[ui]`
+  // wiped unapplied edits whenever the parent re-rendered, e.g. after a
+  // search commit. See TROUBLESHOOTING.md → "Unapplied filter edits vanish".
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { q: _q, ...uiFilters } = ui;
+  const filtersKey = JSON.stringify(uiFilters);
+  const [localUI, setLocalUI] = useState<Omit<UIState, 'q'>>(uiFilters);
 
   useEffect(() => {
-    setLocalUI({
-      cinemaIds: ui.cinemaIds,
-      filmId: ui.filmId,
-      date: ui.date,
-      from: ui.from,
-      to: ui.to,
-      sort: ui.sort,
-      order: ui.order,
-      mode: ui.mode,
-      limit: ui.limit,
-    });
-  }, [ui]);
+    setLocalUI(JSON.parse(filtersKey));
+  }, [filtersKey]);
 
-  const [localQ, setLocalQ] = useState(ui.q);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const handleSearchChange = (value: string) => {
-    setLocalQ(value);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      setUI({ q: value });
-      onApply();
-    }, 350);
-  };
+  // Detect whether the cinema checklist actually overflows its box, so we
+  // can hint "scroll for more" instead of a hardcoded item-count guess —
+  // stays correct no matter how many cinemas exist or how tall each row is.
+  const cinemaListRef = useRef<HTMLDivElement>(null);
+  const [cinemaListScrollable, setCinemaListScrollable] = useState(false);
 
-  useEffect(() => {
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
+  useLayoutEffect(() => {
+    const el = cinemaListRef.current;
+    if (!el) return;
+
+    const checkOverflow = () => {
+      setCinemaListScrollable(el.scrollHeight > el.clientHeight + 1);
     };
-  }, []);
 
-  useEffect(() => {
-    setLocalQ(ui.q);
-  }, [ui.q]);
+    checkOverflow();
 
-  const handleApply = () => {
-    setUI({ ...localUI, q: localQ });
-    onApply();
+    const resizeObserver = new ResizeObserver(checkOverflow);
+    resizeObserver.observe(el);
+    return () => resizeObserver.disconnect();
+  }, [cinemaOptions]);
+
+  // Search is committed separately (SearchBar → setSearch); setFilters can
+  // only write filter fields, so Apply/Reset never touch the search term.
+  const commitApply = () => {
+    setFilters({ ...localUI });
+    onCommitted?.();
   };
 
-  const handleReset = () => {
-    setLocalQ('');
+  const commitReset = () => {
     setLocalUI({
       cinemaIds: [],
+      genreValues: [],
+      languageValues: [],
+      eraValues: [],
+      minImdb: '',
+      minRt: '',
       filmId: '',
       date: '',
       from: '',
@@ -86,10 +94,15 @@ export default function Filters({
       order: 'asc',
       mode: 'single',
       limit: ui.limit,
+      view: ui.view,
     });
-    setUI({
-      q: '',
+    setFilters({
       cinemaIds: [],
+      genreValues: [],
+      languageValues: [],
+      eraValues: [],
+      minImdb: '',
+      minRt: '',
       filmId: '',
       date: '',
       from: '',
@@ -99,28 +112,20 @@ export default function Filters({
       mode: 'single',
       limit: ui.limit,
     });
-    onApply();
+    onCommitted?.();
   };
 
-  const labelCls = 'text-[12px] font-semibold text-primary';
+  const todayMin = todayYmdInDisplayTimezone();
+  const rangeEndMin =
+    localUI.from && localUI.from > todayMin ? localUI.from : todayMin;
+
+  const labelCls = 'text-xs font-semibold text-primary';
   const control =
     'w-full rounded-btn border border-border px-3 py-2.5 text-sm ' +
     'focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/20';
 
   return (
-    <Card className="space-y-4 p-4">
-      <label className="flex flex-col gap-1">
-        <span className={labelCls}>Search</span>
-        <Input
-          type="text"
-          inputMode="search"
-          placeholder="Enter a film title…"
-          value={localQ}
-          onChange={(e) => handleSearchChange(e.target.value)}
-          className="rounded-btn py-2.5"
-        />
-      </label>
-
+    <Card className={bare ? 'space-y-4 border-0 p-0 shadow-none' : 'space-y-4 p-4'}>
       {/* Cinemas */}
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between">
@@ -130,7 +135,7 @@ export default function Filters({
               type="button"
               variant="ghost"
               size="sm"
-              className="text-xs font-semibold text-accent hover:underline"
+              className="text-xs font-semibold text-accent-strong hover:underline"
               onClick={() => setLocalUI({ ...localUI, cinemaIds: [] })}
             >
               Clear ({localUI.cinemaIds.length})
@@ -139,8 +144,9 @@ export default function Filters({
         </div>
 
           <div
+            ref={cinemaListRef}
             className="
-              max-h-[min(50vh,420px)]   /* flexible until 50vh or 420px, whichever is smaller */
+              max-h-[min(40vh,280px)] lg:max-h-[min(24vh,165px)]   /* compact so Apply/Reset stay visible without extra scrolling */
               overflow-y-auto overscroll-contain
               rounded-btn border-[1.5px] border-border bg-surface
               p-3 pr-2                   /* give room so scrollbar doesn't cover text */
@@ -153,11 +159,11 @@ export default function Filters({
             return (
               <label
                 key={c.id}
-                className="flex items-center gap-2 rounded px-1 py-2 hover:bg-surface-subtle cursor-pointer transition-colors"
+                className="flex min-h-11 items-center gap-3 rounded px-1 hover:bg-surface-subtle cursor-pointer transition-colors lg:min-h-9"
               >
                 <input
                   type="checkbox"
-                  className="h-3.5 w-3.5 rounded-control border border-border text-accent focus:ring-1 focus:ring-accent/20"
+                  className="h-4 w-4 shrink-0 rounded-control border border-border accent-[var(--accent-strong)] focus:ring-1 focus:ring-accent/20"
                   checked={checked}
                   onChange={(e) => {
                     if (e.target.checked) {
@@ -181,7 +187,9 @@ export default function Filters({
 
         <span className="text-xs text-muted">
           {localUI.cinemaIds.length === 0
-            ? 'Showing all cinemas'
+            ? cinemaListScrollable
+              ? 'Scroll for more'
+              : 'Showing all cinemas'
             : `${localUI.cinemaIds.length} cinema${
                 localUI.cinemaIds.length > 1 ? 's' : ''
               } selected`}
@@ -224,7 +232,7 @@ export default function Filters({
       {/* Date / Range */}
       <div className="space-y-2">
         <div className="flex items-center gap-4">
-          <label className="inline-flex items-center gap-2 text-sm text-primary">
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-primary lg:min-h-9">
             <input
               type="radio"
               name="mode"
@@ -235,7 +243,7 @@ export default function Filters({
             />
             Single date
           </label>
-          <label className="inline-flex items-center gap-2 text-sm text-primary">
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-primary lg:min-h-9">
             <input
               type="radio"
               name="mode"
@@ -249,25 +257,27 @@ export default function Filters({
         </div>
 
         {localUI.mode === 'single' && (
-          <Input
-            type="date"
+          <ScreeningDateInput
+            min={todayMin}
             value={localUI.date}
-            onChange={(e) => setLocalUI({ ...localUI, date: e.target.value })}
+            onChange={(date) => setLocalUI({ ...localUI, date })}
           />
         )}
 
         {localUI.mode === 'range' && (
           <div className="mt-2 flex w-full flex-wrap items-center gap-2">
-            <Input
-              type="date"
+            <ScreeningDateInput
+              min={todayMin}
               value={localUI.from}
-              onChange={(e) => setLocalUI({ ...localUI, from: e.target.value })}
+              placeholder="From"
+              onChange={(from) => setLocalUI({ ...localUI, from })}
             />
             <span className="text-sm text-muted">to</span>
-            <Input
-              type="date"
+            <ScreeningDateInput
+              min={rangeEndMin}
               value={localUI.to}
-              onChange={(e) => setLocalUI({ ...localUI, to: e.target.value })}
+              placeholder="To"
+              onChange={(to) => setLocalUI({ ...localUI, to })}
             />
           </div>
         )}
@@ -277,18 +287,26 @@ export default function Filters({
         <Button
           type="button"
           variant="outline"
-          onClick={handleReset}
-          disabled={loading}
+          onClick={(e) => {
+            onBeforeCommit();
+            commitReset();
+            e.currentTarget.blur();
+          }}
+          disabled={loading || pending}
         >
           Reset
         </Button>
         <Button
           type="button"
           variant="primary"
-          onClick={handleApply}
-          disabled={loading}
+          onClick={(e) => {
+            onBeforeCommit();
+            commitApply();
+            e.currentTarget.blur();
+          }}
+          disabled={loading || pending}
         >
-          {loading ? 'Applying…' : 'Apply'}
+          {pending ? 'Applying…' : 'Apply'}
         </Button>
       </div>
     </Card>

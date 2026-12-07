@@ -18,8 +18,9 @@ __pycache__/
 *.py[cod]
 *$py.class
 .venv/
+venv/
 
-# Pipeline run logs
+# Pipeline run logs (database/scripts/log_setup.py)
 database/logs/
 
 # OS / editor cruft
@@ -27,6 +28,16 @@ database/logs/
 *.swp
 .idea/
 .vscode/
+*.iml
+.VSCodeCounter/
+
+# Local Claude Code dev-server launch config
+.claude/launch.json
+
+# Local Claude Code permission settings (personal, and has held a raw DB
+# credential in a recorded command before) and ephemeral worktree state
+.claude/settings.local.json
+.claude/worktrees/
 
 # Ignore everything inside data
 data/*
