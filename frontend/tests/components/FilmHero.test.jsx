@@ -35,9 +35,14 @@ const next = {
   source_url: 'https://example.com/tix',
 };
 
+const breadcrumbItems = [
+  { label: 'Now Playing', href: '/' },
+  { label: film.title, href: '/films/1' },
+];
+
 describe('FilmHero keeps every fact the old header showed', () => {
   test('title, facts, genres, rating, scores, IMDb link, poster', () => {
-    render(<FilmHero film={film} nextScreening={next} />);
+    render(<FilmHero film={film} nextScreening={next} breadcrumbItems={breadcrumbItems} />);
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(film.title);
     expect(screen.getByText('1946 · United States · 170 min · Dir. William Wyler')).toBeInTheDocument();
@@ -51,23 +56,27 @@ describe('FilmHero keeps every fact the old header showed', () => {
   });
 
   test('next screening card with Get tickets', () => {
-    render(<FilmHero film={film} nextScreening={next} />);
+    render(<FilmHero film={film} nextScreening={next} breadcrumbItems={breadcrumbItems} />);
     expect(screen.getByText('Next screening')).toBeInTheDocument();
     expect(screen.getByText('VIFF Cinema')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Get tickets' })).toHaveAttribute('href', next.source_url);
   });
 
   test('no upcoming screening → message instead of the card; fallback poster', () => {
-    render(<FilmHero film={{ ...film, poster_url: null }} />);
+    render(<FilmHero film={{ ...film, poster_url: null }} breadcrumbItems={breadcrumbItems} />);
     expect(screen.getByText(/No upcoming screenings/)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Get tickets' })).toBeNull();
     expect(screen.getByAltText(`${film.title} poster`).getAttribute('src')).toMatch(/unsplash/);
   });
 
   test('site intro eyebrow only when showIntro (external visitor)', () => {
-    const { rerender } = render(<FilmHero film={film} nextScreening={next} />);
+    const { rerender } = render(
+      <FilmHero film={film} nextScreening={next} breadcrumbItems={breadcrumbItems} />
+    );
     expect(screen.queryByText(/all in one place/)).toBeNull();
-    rerender(<FilmHero film={film} nextScreening={next} showIntro />);
+    rerender(
+      <FilmHero film={film} nextScreening={next} breadcrumbItems={breadcrumbItems} showIntro />
+    );
     expect(screen.getByText(/all in one place/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /See what's on/ })).toHaveAttribute('href', '/');
   });

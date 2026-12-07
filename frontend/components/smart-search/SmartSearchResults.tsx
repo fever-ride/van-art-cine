@@ -1,7 +1,7 @@
 'use client';
 
-import type { SmartSearchFilmResult, SmartSearchResponse, SmartSearchScreeningResult } from '@/app/lib/smartSearch';
-import ResultsTable from '@/components/screenings/ResultsTable';
+import type { SmartSearchFilmResult, SmartSearchResponse, SmartSearchScreeningResult } from '@/lib/smartSearch';
+import ScreeningList from '@/components/screenings/ScreeningList';
 import FilmResultCard from '@/components/smart-search/FilmResultCard';
 import SmartSearchEmptyState from '@/components/smart-search/SmartSearchEmptyState';
 import { toScreeningItem } from '@/components/smart-search/smartSearchMappers';
@@ -79,8 +79,8 @@ export default function SmartSearchResults({ result, savedIds, onSavedChange }: 
     return (
       <div className="space-y-4">
         {heading && <h3 className="text-lg font-semibold text-primary">{heading}</h3>}
-        <div className="overflow-x-auto rounded-card border border-border bg-surface">
-          <ResultsTable
+        <div className="overflow-hidden rounded-card border border-rule bg-surface">
+          <ScreeningList
             items={screenings}
             savedIds={savedIds}
             onSavedChange={onSavedChange}

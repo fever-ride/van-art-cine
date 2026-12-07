@@ -1,44 +1,59 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useWatchlist } from '@/lib/hooks/useWatchlist';
+import { AuthProvider } from '@/components/auth/AuthProvider';
 
 const mockGetGuestSet = jest.fn();
 const mockApiListWatchlist = jest.fn();
+const mockApiMe = jest.fn();
 
-jest.mock('@/app/lib/guestWatchlist', () => ({
+jest.mock('@/lib/guestWatchlist', () => ({
   GUEST_KEY: 'guest_watchlist',
   getGuestSet: () => mockGetGuestSet(),
 }));
 
-jest.mock('@/app/lib/watchlist', () => ({
+jest.mock('@/lib/watchlist', () => ({
   apiListWatchlist: (...args: unknown[]) => mockApiListWatchlist(...args),
 }));
+
+// useWatchlist now reads who's signed in from AuthProvider (useAuth), which
+// calls apiMe() on mount to decide guest vs. authed — see AuthProvider.tsx.
+jest.mock('@/lib/auth', () => ({
+  apiMe: (...args: unknown[]) => mockApiMe(...args),
+}));
+
+function renderUseWatchlist() {
+  return renderHook(() => useWatchlist(), { wrapper: AuthProvider });
+}
 
 describe('useWatchlist', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGetGuestSet.mockReturnValue(new Set<number>());
     mockApiListWatchlist.mockRejectedValue(new Error('Not authed'));
+    // Default: guest (AuthProvider's refresh() resolves to no user).
+    mockApiMe.mockResolvedValue({ user: null });
   });
 
   test('initializes from guest storage', async () => {
     mockGetGuestSet.mockReturnValue(new Set([1, 2, 3]));
 
-    const { result } = renderHook(() => useWatchlist());
+    const { result } = renderUseWatchlist();
 
     await waitFor(() => {
-      expect(result.current.savedIds.size).toBeGreaterThanOrEqual(0);
+      expect(mockGetGuestSet).toHaveBeenCalled();
     });
 
-    expect(mockGetGuestSet).toHaveBeenCalled();
+    expect(result.current.savedIds).toEqual(new Set([1, 2, 3]));
   });
 
   test('loads authenticated watchlist and replaces guest set', async () => {
+    mockApiMe.mockResolvedValue({ user: { uid: 1 } });
     mockGetGuestSet.mockReturnValue(new Set([99]));
     mockApiListWatchlist.mockResolvedValue({
       items: [{ screening_id: 10 }, { screening_id: 20 }],
     });
 
-    const { result } = renderHook(() => useWatchlist());
+    const { result } = renderUseWatchlist();
 
     await waitFor(() => {
       expect(result.current.savedIds.has(10)).toBe(true);
@@ -48,24 +63,28 @@ describe('useWatchlist', () => {
     expect(result.current.savedIds.has(99)).toBe(false);
   });
 
-  test('keeps guest set when API fails', async () => {
+  test('keeps current marks (does not crash) when the authed fetch fails', async () => {
+    // Signed-in users never read guest storage (see useWatchlist.ts), so a
+    // failed fetch here just leaves savedIds empty — it has nothing to fall
+    // back to, by design; a toggle surfaces the real error instead.
+    mockApiMe.mockResolvedValue({ user: { uid: 1 } });
     mockGetGuestSet.mockReturnValue(new Set([5]));
     mockApiListWatchlist.mockRejectedValue(new Error('401'));
 
-    const { result } = renderHook(() => useWatchlist());
+    const { result } = renderUseWatchlist();
 
     await waitFor(() => {
       expect(mockApiListWatchlist).toHaveBeenCalled();
     });
 
-    expect(result.current.savedIds.has(5)).toBe(true);
+    expect(result.current.savedIds.has(5)).toBe(false);
   });
 
   test('handleSavedChange adds an id', async () => {
-    const { result } = renderHook(() => useWatchlist());
+    const { result } = renderUseWatchlist();
 
     await waitFor(() => {
-      expect(mockApiListWatchlist).toHaveBeenCalled();
+      expect(mockGetGuestSet).toHaveBeenCalled();
     });
 
     act(() => {
@@ -77,9 +96,8 @@ describe('useWatchlist', () => {
 
   test('handleSavedChange removes an id', async () => {
     mockGetGuestSet.mockReturnValue(new Set([42]));
-    mockApiListWatchlist.mockRejectedValue(new Error('nope'));
 
-    const { result } = renderHook(() => useWatchlist());
+    const { result } = renderUseWatchlist();
 
     await waitFor(() => {
       expect(result.current.savedIds.has(42)).toBe(true);

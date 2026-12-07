@@ -3,11 +3,16 @@ import { describe, test, expect, jest, beforeEach } from '@jest/globals';
 const getFilmByIdMock = jest.fn();
 const getFilmPeopleMock = jest.fn();
 const getUpcomingForFilmMock = jest.fn();
+const getRelatedFilmsMock = jest.fn();
 
 jest.unstable_mockModule('../../src/models/films.js', () => ({
   getFilmById: getFilmByIdMock,
   getFilmPeople: getFilmPeopleMock,
   getUpcomingForFilm: getUpcomingForFilmMock,
+  // filmsController's GET /:id handler now also fetches related films — the
+  // mock must cover every export the real module has, not just the ones
+  // this file's own tests exercise.
+  getRelatedFilms: getRelatedFilmsMock,
 }));
 
 jest.unstable_mockModule('../../src/lib/prismaClient.js', () => ({

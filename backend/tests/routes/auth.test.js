@@ -138,10 +138,14 @@ describe('POST /api/auth/refresh', () => {
 });
 
 describe('POST /api/auth/logout', () => {
-  test('returns 401 without access token', async () => {
+  // Logout is public and idempotent — always 200, even with no access
+  // token — so the frontend's sign-out never has to handle a logout
+  // failure. See authController.js's logoutHandler doc comment.
+  test('returns 200 without access token', async () => {
     const res = await request(app).post('/api/auth/logout');
 
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, message: 'Logged out' });
   });
 });
 

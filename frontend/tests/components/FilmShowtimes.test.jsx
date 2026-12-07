@@ -86,7 +86,7 @@ describe('FilmShowtimes', () => {
 
     render(<FilmShowtimes upcoming={screenings} filmTitle="Another Film" />);
 
-    expect(screen.getByText('No link')).toBeInTheDocument();
+    expect(screen.getByText('No ticket link')).toBeInTheDocument();
   });
 
   test('folds after 8 rows, soonest first, with Show all / Show fewer', () => {

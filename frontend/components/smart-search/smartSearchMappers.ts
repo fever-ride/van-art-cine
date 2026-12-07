@@ -1,5 +1,5 @@
-import type { Screening } from '@/app/lib/screenings';
-import type { SmartSearchScreeningResult } from '@/app/lib/smartSearch';
+import type { Screening } from '@/lib/screenings';
+import type { SmartSearchScreeningResult } from '@/lib/smartSearch';
 
 export function toScreeningItem(item: SmartSearchScreeningResult): Screening {
   return {

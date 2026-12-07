@@ -2,10 +2,17 @@ import { describe, test, expect, jest, beforeEach } from '@jest/globals';
 
 const fetchScreeningsMock = jest.fn();
 const findByIdsMock = jest.fn();
+const fetchFilmsMock = jest.fn();
+const getScreeningFacetsMock = jest.fn();
 
 jest.unstable_mockModule('../../src/models/screenings.js', () => ({
   fetchScreenings: fetchScreeningsMock,
   findByIds: findByIdsMock,
+  // filmsController and the /facets route also import from this module —
+  // app.js wires up every route, so the mock must cover every export the
+  // real module has, not just the ones this file's own tests exercise.
+  fetchFilms: fetchFilmsMock,
+  getScreeningFacets: getScreeningFacetsMock,
 }));
 
 jest.unstable_mockModule('../../src/lib/prismaClient.js', () => ({
@@ -22,7 +29,7 @@ beforeEach(() => {
 describe('GET /api/screenings', () => {
   test('returns items from fetchScreenings', async () => {
     const rows = [{ id: 1, title: 'Test Film' }];
-    fetchScreeningsMock.mockResolvedValue(rows);
+    fetchScreeningsMock.mockResolvedValue({ items: rows, total: rows.length });
 
     const res = await request(app).get('/api/screenings');
 
@@ -32,7 +39,7 @@ describe('GET /api/screenings', () => {
   });
 
   test('passes query params to fetchScreenings', async () => {
-    fetchScreeningsMock.mockResolvedValue([]);
+    fetchScreeningsMock.mockResolvedValue({ items: [], total: 0 });
 
     await request(app).get('/api/screenings?date=2025-01-01&cinema_ids=1,2&q=noir&sort=title&order=desc&limit=10&offset=5');
 

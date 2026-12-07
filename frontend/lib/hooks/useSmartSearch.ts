@@ -5,7 +5,7 @@ import {
   apiSmartSearch,
   validateSmartSearchQuery,
   type SmartSearchResponse,
-} from '@/app/lib/smartSearch';
+} from '@/lib/smartSearch';
 
 export function useSmartSearch() {
   const [result, setResult] = useState<SmartSearchResponse | null>(null);

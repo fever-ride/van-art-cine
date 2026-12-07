@@ -3,8 +3,8 @@ import { useSmartSearch } from '@/lib/hooks/useSmartSearch';
 
 const mockApiSmartSearch = jest.fn();
 
-jest.mock('@/app/lib/smartSearch', () => ({
-  ...jest.requireActual('@/app/lib/smartSearch'),
+jest.mock('@/lib/smartSearch', () => ({
+  ...jest.requireActual('@/lib/smartSearch'),
   apiSmartSearch: (...args: unknown[]) => mockApiSmartSearch(...args),
 }));
 

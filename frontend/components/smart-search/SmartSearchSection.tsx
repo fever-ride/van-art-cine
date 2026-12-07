@@ -8,7 +8,7 @@ import SmartSearchResults from '@/components/smart-search/SmartSearchResults';
 import {
   SMART_SEARCH_DEGRADED_NOTICE,
   SMART_SEARCH_MAX_QUERY_LENGTH,
-} from '@/app/lib/smartSearch';
+} from '@/lib/smartSearch';
 
 const PLACEHOLDER_EXAMPLES = [
   'light comedy tonight under 2 hours',

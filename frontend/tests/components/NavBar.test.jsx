@@ -149,4 +149,5 @@ describe('NavBar Component', () => {
       expect(screen.getByText('Sign in')).toBeInTheDocument();
     });
     expect(screen.queryByText('My Profile')).not.toBeInTheDocument();
+  });
 });

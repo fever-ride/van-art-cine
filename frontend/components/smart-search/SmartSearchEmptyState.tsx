@@ -1,7 +1,7 @@
 'use client';
 
-import type { SmartSearchResponse } from '@/app/lib/smartSearch';
-import { SMART_SEARCH_OUT_OF_SCOPE_MESSAGE } from '@/app/lib/smartSearch';
+import type { SmartSearchResponse } from '@/lib/smartSearch';
+import { SMART_SEARCH_OUT_OF_SCOPE_MESSAGE } from '@/lib/smartSearch';
 
 type Props = {
   readonly result: SmartSearchResponse;

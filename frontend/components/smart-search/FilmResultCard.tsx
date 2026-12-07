@@ -1,9 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import type { SmartSearchFilmResult } from '@/app/lib/smartSearch';
-import { formatGenre } from '@/app/lib/formatGenre';
-import { formatScreeningDate, formatScreeningTime } from '@/app/lib/formatDate';
+import type { SmartSearchFilmResult } from '@/lib/smartSearch';
+import { formatGenre } from '@/lib/formatGenre';
+import { formatScreeningDate, formatScreeningTime } from '@/lib/formatDate';
 import WatchlistButton from '@/components/watchlist/WatchlistButton';
 
 type Props = {
