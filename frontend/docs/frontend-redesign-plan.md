@@ -1,14 +1,16 @@
 # Frontend Redesign Plan
 
-Status: Draft · 2026-11-08
+Status: Phases 1–3 and 3b done · Phase 4 next · created 2026-11-08, updated 2026-12-26
 Scope: `frontend/` (Next.js 15 App Router, React 19, Tailwind v4)
 Design references: `frontend/docs/design-refs/*.html`
 
-This plan has four phases. Phases 1–3 cover visuals and mobile. Phase 4 is the state layer and can run in parallel with them. Each phase can ship on its own.
+This plan has four phases. Phases 1–3 (plus 3b, the film page) covered visuals and mobile and are done. Phase 4 is the state layer (Redux Toolkit + RTK Query). Each phase ships on its own.
 
 ---
 
-## Current State Summary
+## Baseline (2026-11-08, before the redesign)
+
+A snapshot of the problems the plan started from, kept for history. Most of it is fixed: see each phase below. Some files named here no longer exist (e.g. `ResultsTable.tsx`, replaced by `ScreeningList.tsx`), and the line numbers are stale. For the current state of the state layer, see Phase 4.
 
 ### Visual
 - **Fonts are inconsistent.** Five font families are loaded, each inside individual modules:
@@ -167,8 +169,8 @@ Our state needs fall into three groups:
 |---|---|---|
 | Filters, sort, page, view | URL | **Stays in the URL** (SEO, shareable links, server rendering). Not moved into Redux. |
 | Auth (`me`) | ~~Fetched separately in 3 places~~ → one `AuthProvider` + `useAuth()` (2026-11-09, fixes sign-in/out needing a refresh; TROUBLESHOOTING.md) | Optionally back `AuthProvider` with RTK Query `me`; consumers keep `useAuth()` unchanged |
-| Watchlist | hook + button + page, 3 copies | RTK Query, with optimistic updates (UI changes first, then confirmed with the server) |
-| Cinemas / facets | Hand-written `useEffect` | RTK Query cache |
+| Watchlist | Several independent copies: `useWatchlist()` is called separately in `ScreeningsPageClient`, `FilmShowtimes` and `ScheduleTable` (each holds its own `savedIds`); every `WatchlistButton` also keeps its own `saved`; the `/watchlist` page fetches its own list | One RTK Query cache shared by every component, with optimistic updates (UI changes first, then confirmed with the server) |
+| Cinemas / facets | Hand-written `useEffect` in `ScreeningsPageClient` | RTK Query cache |
 | Guest watchlist | localStorage | Slice + sync to localStorage |
 | UI state (sheet open, theme) | Component-local | Mostly stays local. Global items (theme) can go in a slice. |
 
@@ -180,40 +182,59 @@ Our state needs fall into three groups:
   - Create **one store per request** (`makeStore()`), and provide it from a client `StoreProvider` (`useRef`). Never use a module-level singleton, or data leaks between users on the server.
   - Only client components can use `useSelector` and hooks. Server components keep fetching data directly, as `app/page.tsx` does now.
   - Server-rendered `initialItems` stay as props and are not put into the store, which avoids hydration complexity.
-- Total scope is about 5–8 files. Migrate in small steps; each step can ship and roll back on its own.
+- Expected scope is roughly 12–15 files: the store scaffolding (4–5 new files) plus every watchlist consumer (`WatchlistButton`, `ScreeningsPageClient`, `FilmShowtimes`, `ScheduleTable`, `WatchlistList`, the `/watchlist` page), `lib/auth.ts`, `lib/guestWatchlist.ts` and the test helper. Migrate in small steps; each step can ship and roll back on its own.
+
+**Auth and JWT are not affected.** The backend keeps issuing `access_token` / `refresh_token` as httpOnly cookies, and tokens never go into the store. Login/register/logout and `useAuth()` keep their current API. The frontend only needs three things:
+- RTK Query requests must keep the existing 401 → refresh → retry-once behavior (with the single-flight guard) that `fetchWithAuth` in `lib/auth.ts` provides. See 4.2.
+- Logout must clear the cache, or the next user on the same browser could briefly see the previous user's watchlist.
+- After sign-in merges the guest watchlist, the watchlist cache must refetch.
+
+### Decisions (agreed 2026-12-26)
+
+- **D1. Watchlist writes: explicit add/remove instead of toggle.** Decided. The backend already has `POST /api/watchlist` (add) and `DELETE /api/watchlist/:screeningId` (remove), and `lib/watchlist.ts` already has helpers for both, but nothing calls them. Today the button only calls `POST /api/watchlist/toggle`. With an optimistic shared cache, the client already knows the state it wants, so "set saved" is the right request: it is idempotent. A double click, a retry, or a second tab with a stale view cannot flip the result the wrong way, as toggle can. The alternative is to keep toggle and have the cache adopt the `saved` value the server returns. It's less change, but it keeps that flip risk.
+- **D2. How `WatchlistButton` decides guest vs. signed in: from `useAuth()`.** Decided. Today it calls the API first and, on a 401, silently falls back to the guest list. This means a signed-in user whose session has expired (and whose refresh also failed) gets their save written to localStorage without being told. Proposed: guest → guest slice and localStorage, with no network call; signed in → the API; auth still loading → button disabled until the status is known; a 401 while signed in → ask `AuthProvider` to re-check (`refresh()`), which flips the UI to guest mode, tell the user their session expired, and don't write to the guest list. The industry norm: the UI branches on one central auth state, and a 401 is an exception (session expired) to surface, not a normal code path. This was previously deferred as "WatchlistButton 401 → AuthProvider re-check".
 
 ### Steps
 
-- [x] 4.0 Fix the `Filters.tsx` `useEffect([ui])` bug — now syncs by value on sidebar-owned fields only. See TROUBLESHOOTING.md → "Unapplied filter edits vanish". (Debounce merge moved to Phase 2 with the search-bar split.)
-- [ ] 4.1 Add `@reduxjs/toolkit` and `react-redux`. Create:
-  - `lib/store/store.ts` (`makeStore`)
-  - `lib/store/hooks.ts` (typed `useAppDispatch` / `useAppSelector`)
-  - `app/StoreProvider.tsx`
-  - wrap the app in `layout.tsx`
-- [ ] 4.2 `lib/store/api.ts`: `createApi` + `fetchBaseQuery` (with credentials). First endpoint: `getMe`.
-  - Replace auth checks in NavBar, watchlist and profile.
-  - Login/logout invalidate the `Me` tag.
-- [ ] 4.3 Watchlist:
-  - endpoints `getWatchlist`, `addToWatchlist`, `removeFromWatchlist`, with optimistic updates via `onQueryStarted`
-  - `WatchlistButton` drops its internal `saved` state and reads from the cache
-  - the `/watchlist` page uses the same data
-  - guest mode: a slice plus localStorage; merge on login
-- [ ] 4.4 Move `getCinemas` and `getFacets` into RTK Query. Remove the hand-written fetching in `ScreeningsPageClient`.
-- [ ] 4.5 Uninstall `swr`. Add basic tests for slices and endpoints (Jest is already set up).
-- [ ] 4.6 (Optional) theme slice, used with the Phase 1 dark mode toggle.
+**Before 4.1:** complete Phase A of `frontend-testing-plan.md` (CI, MSW, behavior tests for the code this phase touches). Those tests must pass before and after each step.
 
-**Fallback:** if RTK integration turns out too costly, use the `AuthProvider` (Context) + SWR approach instead. It covers the same problems, with less code but a weaker ecosystem.
+- [x] 4.0 Fix the `Filters.tsx` `useEffect([ui])` bug — now syncs by value on sidebar-owned fields only. See TROUBLESHOOTING.md → "Unapplied filter edits vanish". (Debounce merge moved to Phase 2 with the search-bar split.)
+- [ ] 4.1 Store scaffolding. Add `@reduxjs/toolkit` and `react-redux`. Create:
+  - `lib/store/store.ts` (`makeStore`, never a module-level store)
+  - `lib/store/hooks.ts` (typed `useAppDispatch` / `useAppSelector`)
+  - `app/StoreProvider.tsx` (client component, `useRef` so each page gets one store)
+  - wrap the app in `layout.tsx`
+  - `tests/utils/renderWithProviders` gains `<Provider store={makeStore()}>`. No test file changes.
+- [ ] 4.2 API base. `lib/store/api.ts` with `createApi`, no endpoints yet:
+  - a custom `baseQuery` that calls `fetchWithAuth`, so the 401 refresh logic is reused rather than rewritten (RTK's documented "re-authorization" pattern)
+  - logout dispatches `api.util.resetApiState()`
+- [ ] 4.3 Watchlist (the main step; implements D1 and D2):
+  - endpoints: `getWatchlist`, plus add/remove per D1, with optimistic cache updates via `onQueryStarted` (roll back on failure). Also `getScreeningsByIds` (`POST /api/screenings/bulk`), which the `/watchlist` page uses to resolve guest IDs.
+  - guest mode: a `guestWatchlist` slice persisted to localStorage, keeping the cross-tab sync the current hook has (the `storage` event)
+  - `WatchlistButton` reads saved state from the cache or slice and drops its own `saved` state and its `initialSaved` / `onChange` props. Parents stop passing `savedIds` / `onSavedChange` down: `ScreeningsPageClient` → `ScreeningList`, `FilmShowtimes`, `ScheduleTable`, `WatchlistList`.
+  - the `/watchlist` page reads from the same cache
+  - guest merge: keep `mergeGuestAfterAuth` in `lib/auth.ts` (the one login/register actually call), delete the unused `mergeGuestToServer` in `lib/guestWatchlist.ts`, and invalidate the watchlist cache after the merge
+  - delete `lib/hooks/useWatchlist.ts` and its hook test (`tests/hooks/useWatchlist.test.jsx`)
+  - acceptance: the "shared watchlist state" test from the testing plan (currently `test.failing`) passes; flip it to a normal `test`
+  - cross-branch: smart-search's `SmartSearchSection` also calls `useWatchlist()`. Whichever branch merges second updates it.
+- [ ] 4.4 Cinemas and facets: `getCinemas` / `getFacets` endpoints. Remove the two hand-written `useEffect` fetches in `ScreeningsPageClient`. The server-side fetches (`getCinemasServerSide`, `getScreeningFacets` on the server) stay as they are.
+- [ ] 4.5 Uninstall `swr` (installed, no longer imported anywhere). Add unit tests for the guest slice and for the endpoints' cache behavior.
+- [ ] 4.6 (Optional) `getMe` endpoint behind `AuthProvider`, so consumers keep `useAuth()` unchanged. Low value: `AuthProvider` already fixed the "sign in/out needs a refresh" problem. Do it only if keeping `/me` in the same cache pays off.
+- [ ] 4.7 (Optional) theme slice, used with the Phase 1 dark mode toggle.
+
+**Fallback:** if RTK integration turns out too costly, keep `AuthProvider` as is and share the watchlist through one `WatchlistProvider` (Context), with the same optimistic logic hand-written. It fixes the duplicate-copies problem with less code, but leaves caching, retries and cache invalidation hand-written.
 
 ---
 
 ## Execution Order
 
-1. Phase 1 → 2 → 3 run in order (they share many style files).
-2. Phase 4.0 can be done right away. 4.1–4.5 can run in parallel with Phases 1–3. They overlap mainly in `WatchlistButton` and `ScreeningsPageClient`, so coordinate merges there.
+1. Phases 1 → 2 → 3 (and 3b) — done.
+2. Next: Phase A of `frontend-testing-plan.md`, then Phase 4 in step order (4.1 → 4.5; 4.6 and 4.7 optional).
 3. Before each phase, create an OpenSpec change (`/opsx:propose`) to break the work into tasks.
 
 ## Open Decisions
 
 - [x] Accent color — apricot `#F2A65A`
+- [x] Phase 4 D1 (add/remove, not toggle) and D2 (guest decision from `useAuth()`) — agreed 2026-12-26, see Phase 4 → Decisions and TROUBLESHOOTING.md
 - [ ] Whether Film view becomes the default homepage view
 - [ ] Dark mode: deferred; toggle vs. system-only still open

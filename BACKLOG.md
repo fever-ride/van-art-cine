@@ -1030,6 +1030,11 @@ short TTL instead of recomputing on every request.
 
 Places that are verified by hand today but have no automated test.
 
+Frontend testing strategy and the near-term work (MSW setup, behavior tests
+ahead of the Redux migration, CI) live in
+`frontend/docs/frontend-testing-plan.md`. The cards below are the deferred
+parts.
+
 ### Still deferred
 
 ---
@@ -1066,6 +1071,65 @@ Places that are verified by hand today but have no automated test.
 - Run it as a step in `.github/workflows/pipeline.yml` before the scrapers.
 
 **Priority:** Medium. Low effort, and it guards data correctness.
+
+---
+
+#### TEST-2. Add Playwright end-to-end tests for the critical user journeys
+
+**Problem:**
+- Nothing checks that the frontend and backend work together. Component
+  tests fake the network; backend tests mock Prisma.
+- The local backend's `DATABASE_URL` points at the production database on
+  Render, so there is no safe place to run tests that write data
+  (registering users, saving to a watchlist).
+
+**Impact:**
+- An API contract change (renamed field, new response shape) can pass
+  every unit and component test and still break the live site. The
+  `fetchScreenings` → `{ items, total }` change was caught only because a
+  route test happened to cover it.
+
+**Approach:**
+- Prerequisite: a separate test database (a local Postgres via Docker, or a
+  throwaway Render instance), seeded with a small fixed dataset
+  (`backend/prisma/seed.js` is a starting point).
+- Add Playwright in `frontend/`. Start both dev servers against the test
+  database. Cover 3–5 journeys only:
+  - homepage loads, filter by cinema and date, paginate
+  - open a film detail page from the list
+  - register, sign out, sign in
+  - save a screening, see it on `/watchlist`, remove it
+  - save as a guest, sign in, guest saves are merged into the account
+- Run in CI on pull requests once stable; until then, run locally before
+  releases.
+
+**Priority:** Medium. High confidence, but needs the test database first.
+Do after the Redux migration.
+
+---
+
+#### TEST-3. Component tests for the auth forms and `ScreeningsPageClient`
+
+**Problem:**
+- `SignInDropdown` and `CreateAccountModal` (sign-in and register forms)
+  have no tests: validation messages, server error display, success
+  closing the form.
+- `ScreeningsPageClient` (371 lines, the homepage's client logic: view
+  switching, client-side refetching, pending states) has no direct test.
+  Only its children (`Filters`, `ScreeningList`, `Pagination`) are tested.
+
+**Impact:**
+- Regressions in sign-in/register or in homepage filtering would only be
+  noticed by hand.
+
+**Approach:**
+- Write them in the MSW + `renderWithProviders` style from
+  `frontend/docs/frontend-testing-plan.md`, so they survive refactors.
+- Assert user-visible behavior only (messages shown, form closes, list
+  updates after a filter change), not internal calls.
+
+**Priority:** Medium-low. Pick up after the Redux migration, or earlier if
+either area is about to change.
 
 ---
 

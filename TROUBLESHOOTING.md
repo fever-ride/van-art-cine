@@ -1148,3 +1148,148 @@ When a script moves to a new directory depth, grep it for *every* place it
 computes a path from its own location, not just the one tied to the
 `sys.path` fix — a file can have more than one independent "walk up to the
 project root" calculation, and they can drift out of sync with each other.
+
+---
+
+## Watchlist button guessed who the user was from a 401 — expired sessions saved silently to the guest list
+
+A frontend design-review story. The 2026-11 auth fix (see "Sign in / sign
+out needs a page refresh") removed every stored copy of "who is signed
+in". This one survived because it was never stored anywhere: the button
+inferred it from a failed request.
+
+**Status:** found 2026-12-26 while planning the Redux migration; no user
+reported it. Fix agreed (decision D2 in `frontend/docs/frontend-redesign-plan.md`
+→ Phase 4); implementation is part of Phase 4 step 4.3, not done yet.
+
+### Symptom
+
+Latent; reproducible by reasoning about the code, not yet seen in the wild.
+
+1. A signed-in user leaves a tab open until their session dies: the
+   15-minute access token has expired and the refresh token is also
+   expired or revoked.
+2. The nav bar still shows them as signed in. `AuthProvider` only
+   re-checks on mount, focus or another tab's broadcast.
+3. They click "+ Watchlist". The button shows "✓ In watchlist", so the
+   save looks successful.
+4. The save actually went to the browser's guest list (localStorage), not
+   their account. `/watchlist` shows the account list without it, and
+   nothing tells them why. It only reaches the account at their next
+   sign-in, when the guest list is merged.
+
+Smaller costs paid on every guest click: two requests that are bound to
+fail (`POST /api/watchlist/toggle` → 401, then `fetchWithAuth`'s
+`POST /api/auth/refresh` → 401) before the local save, and two 401 errors
+in the console.
+
+### Cause
+
+`WatchlistButton` didn't know who the user was. It always called the API
+and treated any 401 as "this is a guest" (`components/watchlist/WatchlistButton.tsx`,
+the `status === 401` branch). But a 401 only means "this request had no
+valid credentials". That covers two different situations, and the button
+treated both the same:
+
+- a guest who never signed in
+- a signed-in user whose session has expired
+
+This also made a second source of truth for "who is signed in", next to
+`AuthProvider`. That is the problem the 2026-11 fix set out to remove. It
+was missed there because the fix searched for places that *store* auth
+state; this place *infers* it from errors.
+
+### Decision (agreed 2026-12-26)
+
+The button branches on the one central auth state from `useAuth()`:
+
+| `useAuth()` status | Button behavior |
+|---|---|
+| guest | Save to the guest list (Redux slice + localStorage). No network request. |
+| signed in | Call the API. |
+| loading (auth not known yet) | Disabled until the status is known. |
+| signed in, but the request returns 401 | `AuthProvider.refresh()`, so the whole UI flips to guest; tell the user their session expired. Don't write to the guest list. |
+
+This is the industry norm: the UI branches on one central auth state, and
+a 401 is an exception to surface ("session expired, please sign in"), not
+a normal code path. The server stays the final authority, since it checks
+the token on every request either way.
+
+### Prevention / lessons
+
+- An error status is not an identity signal. "Request failed with 401"
+  and "user is a guest" are different facts, and code that maps one to the
+  other will be wrong for the case it didn't think of.
+- When centralizing a piece of state, search for places that infer it
+  (from errors, from the shape of a response, from what's in storage), not
+  just for places that store it.
+- The tests in `frontend/docs/frontend-testing-plan.md` (A3) cover the
+  guest flow at the network level. The expired-session test is the one
+  that changes, on purpose, when this lands.
+
+---
+
+## Watchlist saves used a non-idempotent toggle — caught before building a shared optimistic cache on it
+
+An API-design story: the frontend's only write call was "flip whatever the
+server currently has". That was about to become the foundation of a shared,
+optimistic cache, which makes the flaw matter more.
+
+**Status:** found 2026-12-26 while planning the Redux migration; no user
+reported it. Fix agreed (decision D1 in `frontend/docs/frontend-redesign-plan.md`
+→ Phase 4); implementation is part of Phase 4 step 4.3, not done yet.
+
+### Symptom
+
+Latent. One concrete way to hit it today:
+
+1. The same screening is saved, and the user has two tabs open, both
+   showing "✓ In watchlist".
+2. In tab A they remove it. The server now has it unsaved. Tab B isn't
+   told: signed-in watchlist state isn't synced across tabs.
+3. In tab B, which still shows "✓ In watchlist", they click to remove it.
+4. The button sends `POST /api/watchlist/toggle`, the server flips "unsaved"
+   to **saved**, and returns `saved: true`. The user asked to remove it
+   and got the opposite.
+
+The same thing happens whenever one write is delivered twice: a retry by a
+network layer, a future RTK Query retry, or two buttons for the same
+screening on one page (smart-search's homepage will have two lists).
+
+### Cause
+
+Toggle is **not idempotent**. Sending it twice gives a different result
+from sending it once, and its result depends on server state the client
+may have wrong. The client always knows what the user *wants* ("saved" or
+"not saved"), but the toggle request throws that away and sends "flip"
+instead.
+
+The better endpoints already existed. The backend has
+`POST /api/watchlist` (add: `createMany` with `skipDuplicates`, returns 201
+if it was new and 200 if it was already there) and
+`DELETE /api/watchlist/:screeningId` (remove: `deleteMany`, always 204).
+Both are idempotent, and `lib/watchlist.ts` already had
+`apiAddToWatchlist` / `apiRemoveFromWatchlist`, but nothing called them.
+
+### Decision (agreed 2026-12-26)
+
+Watchlist writes send the desired state: add when the user saves, remove
+when they unsave. The optimistic cache update sets that same state, so the
+UI, the request and the final server state all agree, no matter how many
+times the request arrives.
+
+After step 4.3 the frontend no longer calls `/api/watchlist/toggle`. Whether
+to delete the backend route is a later cleanup, once nothing depends on it.
+
+### Prevention / lessons
+
+- For "set this on/off" actions, write the desired state, not a flip. This
+  is the common API convention: GitHub stars are `PUT /user/starred/{repo}`
+  and `DELETE`, not a toggle. HTTP itself defines `PUT` and `DELETE` as
+  idempotent.
+- The issue is easy to miss with one button and a fresh page. It shows up
+  once the same data has multiple writers (tabs, duplicated buttons,
+  retries), which is exactly what a shared cache plus optimistic updates
+  brings. Check write semantics *before* building that layer on top.
+- Before adding a new endpoint or helper, look at what already exists. Here
+  the idempotent API was already there and unused.
